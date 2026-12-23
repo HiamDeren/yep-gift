@@ -147,11 +147,16 @@ export function ImportPeopleDialog({
           </fieldset>
           <p className="mt-3 text-sm text-ink-muted">
             {mode === 'merge'
-              ? 'Người và số quà không có trong file được giữ nguyên.'
-              : 'Người và số quà không có trong file bị xóa.'}{' '}
-            {role === 'giver'
-              ? 'Quà mới có người nhận ngẫu nhiên, quà đã ghi sẵn người nhận thì giữ nguyên cặp.'
-              : 'Quà đã có thì giữ nguyên người trao.'}
+              ? `Người và số quà không có trong file được giữ nguyên. ${
+                  role === 'giver'
+                    ? 'Quà mới có người nhận ngẫu nhiên, quà đã ghi sẵn người nhận thì giữ nguyên cặp.'
+                    : 'Quà đã có thì giữ nguyên người trao.'
+                }`
+              : `Bắt đầu lại từ file này: mọi quà, cặp ghi sẵn và lượt đã trao hiện có bị xóa. ${
+                  role === 'giver'
+                    ? 'Mọi quà có người nhận ngẫu nhiên.'
+                    : 'Mọi quà được trao tự do.'
+                }`}
           </p>
         </>
       )}
