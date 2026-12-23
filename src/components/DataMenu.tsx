@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, ListRestart, RotateCcw, Upload } from 'lucide-react';
+import { ArrowDownAZ, ChevronDown, Download, ListRestart, RotateCcw, Upload } from 'lucide-react';
 
 /** Backups plus the actions that affect everything, kept away from the everyday buttons. */
 export function DataMenu({
   footnote,
   onExport,
   onImport,
+  onRenumber,
   onResetDraws,
   onRestoreDefaults,
 }: {
   footnote: string;
   onExport: () => void;
   onImport: (file: File) => void;
+  onRenumber: () => void;
   onResetDraws: () => void;
   onRestoreDefaults: () => void;
 }) {
@@ -70,6 +72,13 @@ export function DataMenu({
               }}
             />
           </label>
+          <button type="button" className="menu-item" onClick={run(onRenumber)}>
+            <ArrowDownAZ />
+            <span>
+              Đánh số lại theo tên
+              <small>Số của mọi người có thể đổi</small>
+            </span>
+          </button>
           <hr className="mx-3 my-2 border-line" />
           <button type="button" className="menu-item text-danger" onClick={run(onResetDraws)}>
             <RotateCcw />

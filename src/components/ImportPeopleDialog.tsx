@@ -3,6 +3,7 @@ import { Download, Upload } from 'lucide-react';
 import type { GameState } from '../types';
 import {
   type ImportMode,
+  type ImportRole,
   type ParsedFile,
   planImport,
   readPeopleFile,
@@ -22,11 +23,12 @@ export function ImportPeopleDialog({
 }) {
   const [fileName, setFileName] = useState('');
   const [parsed, setParsed] = useState<ParsedFile | null>(null);
+  const [role, setRole] = useState<ImportRole>('giver');
   const [mode, setMode] = useState<ImportMode>('merge');
 
   const plan = useMemo(
-    () => (parsed && parsed.errors.length === 0 ? planImport(state, parsed.people, mode) : null),
-    [parsed, state, mode]
+    () => (parsed && parsed.errors.length === 0 ? planImport(state, parsed.people, mode, role) : null),
+    [parsed, state, mode, role]
   );
   const errors = parsed?.errors.length ? parsed.errors : (plan?.errors ?? []);
   const giftCount = parsed?.people.reduce((sum, p) => sum + p.numbers.length, 0) ?? 0;
@@ -41,7 +43,8 @@ export function ImportPeopleDialog({
     ? [
         [plan.newUsers, 'người mới'],
         [plan.newGifts, 'số quà mới'],
-        [plan.movedGifts, 'số quà đổi người nhận'],
+        [plan.movedGifts, role === 'giver' ? 'số quà đổi người tặng' : 'số quà đổi người nhận'],
+        [plan.lostPairs, 'cặp chuyển thành người nhận ngẫu nhiên'],
         [plan.removedUsers, 'người bị bỏ khỏi danh sách'],
         [plan.removedGifts, 'số quà bị xóa'],
         [plan.removedDraws, 'lượt đã trao bị xóa'],
@@ -94,12 +97,33 @@ export function ImportPeopleDialog({
                 {p.numbers.length > 0 ? (
                   <span className="text-right font-display text-stage">{p.numbers.join(', ')}</span>
                 ) : (
-                  <span className="text-ink-muted">Chưa có quà</span>
+                  <span className="text-ink-muted">Không ghi số quà</span>
                 )}
               </li>
             ))}
           </ul>
 
+          <fieldset className="field mt-5">
+            <legend>Số quà trong file là</legend>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={role === 'giver'}
+                onClick={() => setRole('giver')}
+              >
+                Quà người đó chuẩn bị
+              </button>
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={role === 'recipient'}
+                onClick={() => setRole('recipient')}
+              >
+                Quà dành cho người đó
+              </button>
+            </div>
+          </fieldset>
           <fieldset className="field mt-5">
             <legend>Cách nhập</legend>
             <div className="flex flex-wrap gap-2">
@@ -125,7 +149,9 @@ export function ImportPeopleDialog({
             {mode === 'merge'
               ? 'Người và số quà không có trong file được giữ nguyên.'
               : 'Người và số quà không có trong file bị xóa.'}{' '}
-            Số quà đã có thì giữ nguyên người trao.
+            {role === 'giver'
+              ? 'Quà mới có người nhận ngẫu nhiên, quà đã ghi sẵn người nhận thì giữ nguyên cặp.'
+              : 'Quà đã có thì giữ nguyên người trao.'}
           </p>
         </>
       )}

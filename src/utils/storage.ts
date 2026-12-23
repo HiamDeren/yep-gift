@@ -1,16 +1,17 @@
 import { INITIAL_GIFTS, INITIAL_USERS } from '../data/seed';
 import type { DbEngine, DrawHistoryItem, GameState } from '../types';
+import { upgradeState } from './roster';
 
-const STORAGE_KEY = 'yep_gift_state_v2';
+const STORAGE_KEY = 'yep_gift_state_v3';
 
 export function createInitialState(): GameState {
-  return {
+  return upgradeState({
     eventTitle: 'YEP Gift — Year End Party 2026',
     users: INITIAL_USERS,
     gifts: INITIAL_GIFTS,
     history: [],
     updatedAt: new Date().toISOString(),
-  };
+  });
 }
 
 export function loadLocalState(): GameState {
@@ -81,10 +82,16 @@ export const logout = () => send('POST', '/api/logout');
 
 export const saveRemoteState = (state: GameState) => send('PUT', '/api/state', state);
 
-export const recordDrawRemote = (item: DrawHistoryItem, actualGiverName?: string) =>
+export const recordDrawRemote = (
+  item: DrawHistoryItem,
+  receivedBefore: number,
+  actualGiverName?: string
+) =>
   send('POST', '/api/draw', {
     id: item.id,
     giftId: item.giftId,
+    recipientId: item.recipientId,
+    receivedBefore,
     actualGiverName,
     giverNumber: item.giverNumber,
   });

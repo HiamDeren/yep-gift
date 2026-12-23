@@ -1,6 +1,7 @@
-import { neon } from '@neondatabase/serverless';
+import { neon, type NeonQueryPromise } from '@neondatabase/serverless';
 import { INITIAL_GIFTS, INITIAL_USERS } from '../src/data/seed.js';
 import type { DrawHistoryItem, GameState, GiftEntry, User } from '../src/types.js';
+import { upgradeState } from '../src/utils/roster.js';
 import { SCHEMA_STATEMENTS } from './schema.js';
 
 export type Sql = ReturnType<typeof neon<false, false>>;
@@ -14,18 +15,46 @@ let schemaReady = false;
 
 export async function ensureSchema(sql: Sql): Promise<void> {
   if (schemaReady) return;
-  await sql.transaction(SCHEMA_STATEMENTS.map((s) => sql.query(s)));
+  await runOnce(sql, SCHEMA_STATEMENTS.map((s) => sql.query(s)));
   const seeded = await sql`SELECT 1 FROM app_meta WHERE key = 'config'`;
   if (seeded.length === 0) {
-    await replaceState(sql, {
+    const initial = upgradeState({
       eventTitle: DEFAULT_TITLE,
       users: INITIAL_USERS,
       gifts: INITIAL_GIFTS,
       history: [],
       updatedAt: '',
     });
+    await runOnce(sql, replaceStatements(sql, initial));
+  } else {
+    await upgradeToVersion2(sql);
   }
   schemaReady = true;
+}
+
+/** Runs once per database, and keeps the old lists and turns under the key 'backup_v1'. */
+async function upgradeToVersion2(sql: Sql): Promise<void> {
+  const [config] = await sql`SELECT value->>'version' AS version FROM app_meta WHERE key = 'config'`;
+  if (config.version) return;
+  const old = await readState(sql);
+  await runOnce(sql, [
+    sql`INSERT INTO app_meta (key, value) VALUES ('backup_v1', ${JSON.stringify(old)}::jsonb)`,
+    // These tables were made when every gift had a recipient.
+    sql`ALTER TABLE gifts ALTER COLUMN recipient_id DROP NOT NULL`,
+    ...replaceStatements(sql, upgradeState(old)),
+  ]);
+}
+
+/**
+ * For set-up work: when two requests start it together, the second one waits, hits a key the
+ * first one inserted and changes nothing.
+ */
+async function runOnce(sql: Sql, statements: NeonQueryPromise<false, false>[]) {
+  try {
+    await sql.transaction(statements);
+  } catch (err) {
+    if ((err as { code?: string }).code !== '23505') throw err;
+  }
 }
 
 /**
@@ -33,12 +62,16 @@ export async function ensureSchema(sql: Sql): Promise<void> {
  * old data untouched, and the whole save is a single round trip.
  */
 export async function replaceState(sql: Sql, next: GameState): Promise<void> {
+  await sql.transaction(replaceStatements(sql, next));
+}
+
+function replaceStatements(sql: Sql, next: GameState) {
   const users = JSON.stringify(next.users);
   const gifts = JSON.stringify(next.gifts);
   const history = JSON.stringify(next.history ?? []);
-  const config = JSON.stringify({ eventTitle: next.eventTitle });
+  const config = JSON.stringify({ eventTitle: next.eventTitle, version: 2 });
 
-  await sql.transaction([
+  return [
     sql`DELETE FROM draw_history`,
     sql`DELETE FROM gifts`,
     sql`DELETE FROM users`,
@@ -51,12 +84,12 @@ export async function replaceState(sql: Sql, next: GameState): Promise<void> {
     // A giver who was removed from the list keeps their display name but loses the link.
     sql`
       INSERT INTO gifts (id, gift_number, recipient_id, giver_type, giver_id, giver_name,
-                         giver_number, note, drawn, drawn_at, actual_giver_name)
+                         note, drawn, drawn_at, actual_giver_name)
       SELECT g.id, g."giftNumber", g."recipientId", g."giverType", giver.id, g."giverName",
-             g."giverNumber", g.note, COALESCE(g.drawn, FALSE), g."drawnAt", g."actualGiverName"
+             g.note, COALESCE(g.drawn, FALSE), g."drawnAt", g."actualGiverName"
       FROM jsonb_to_recordset(${gifts}::jsonb)
         AS g(id text, "giftNumber" int, "recipientId" text, "giverType" text, "giverId" text,
-             "giverName" text, "giverNumber" int, note text, drawn boolean,
+             "giverName" text, note text, drawn boolean,
              "drawnAt" timestamptz, "actualGiverName" text)
       LEFT JOIN users giver ON giver.id = g."giverId"
     `,
@@ -74,7 +107,7 @@ export async function replaceState(sql: Sql, next: GameState): Promise<void> {
       INSERT INTO app_meta (key, value, updated_at) VALUES ('config', ${config}::jsonb, NOW())
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
     `,
-  ]);
+  ];
 }
 
 export async function readState(sql: Sql): Promise<GameState> {
@@ -87,7 +120,7 @@ export async function readState(sql: Sql): Promise<GameState> {
       sql`
         SELECT id, gift_number AS "giftNumber", recipient_id AS "recipientId",
                giver_type AS "giverType", giver_id AS "giverId", giver_name AS "giverName",
-               giver_number AS "giverNumber", note, drawn, drawn_at AS "drawnAt",
+               note, drawn, drawn_at AS "drawnAt",
                actual_giver_name AS "actualGiverName"
         FROM gifts ORDER BY gift_number
       `,
@@ -118,36 +151,47 @@ export async function readState(sql: Sql): Promise<GameState> {
     gifts: gifts.map((g) => dropNulls<GiftEntry>(g, ['note', 'drawnAt', 'actualGiverName'])),
     history: history as DrawHistoryItem[],
     updatedAt: config?.updated_at ?? new Date().toISOString(),
+    version: 2,
     dbEngine: 'neon',
   };
 }
 
+export interface Draw {
+  historyId: string;
+  giftId: string;
+  recipientId: string;
+  /** How many gifts the screen thought this person had. */
+  receivedBefore: number;
+  freeGiver: { name: string | null; number: number | null };
+}
+
 /**
- * Marks a gift as given. Returns false when it does not exist or was already drawn elsewhere.
- * The giver's own number is stored with the turn so the app can share turns out fairly.
+ * Marks a gift as given. Returns false when the screen was out of date: the gift is gone or set
+ * for someone else, or this person received a gift on another screen in the meantime.
  */
-export async function recordDraw(
-  sql: Sql,
-  historyId: string,
-  giftId: string,
-  freeGiver: { name: string | null; number: number | null }
-): Promise<boolean> {
+export async function recordDraw(sql: Sql, draw: Draw): Promise<boolean> {
+  const { historyId, giftId, recipientId, receivedBefore, freeGiver } = draw;
   const rows = await sql`
     WITH g AS (
       UPDATE gifts SET drawn = TRUE, drawn_at = NOW(), actual_giver_name = ${freeGiver.name}::text
       WHERE id = ${giftId} AND NOT drawn
+        AND COALESCE(recipient_id, ${recipientId}) = ${recipientId}
+        AND EXISTS (SELECT 1 FROM users WHERE id = ${recipientId})
+        AND (SELECT COUNT(*) FROM draw_history WHERE recipient_id = ${recipientId}) = ${receivedBefore}::int
       RETURNING *
     )
     INSERT INTO draw_history (id, gift_id, gift_number, recipient_id, recipient_name,
                               giver_type, giver_name, giver_number, drawn_at)
-    SELECT ${historyId}, g.id, g.gift_number, g.recipient_id, u.name, g.giver_type,
+    SELECT ${historyId}, g.id, g.gift_number, u.id, u.name, g.giver_type,
            CASE WHEN g.giver_type = 'assigned' THEN g.giver_name
                 WHEN g.actual_giver_name IS NOT NULL THEN 'Tự do (' || g.actual_giver_name || ')'
                 ELSE 'Tự do' END,
-           CASE WHEN g.giver_type = 'assigned' THEN g.giver_number
+           CASE WHEN g.giver_type = 'assigned' THEN giver.row_number
                 ELSE ${freeGiver.number}::int END,
            g.drawn_at
-    FROM g JOIN users u ON u.id = g.recipient_id
+    FROM g
+    JOIN users u ON u.id = ${recipientId}
+    LEFT JOIN users giver ON giver.id = g.giver_id
     RETURNING id
   `;
   return rows.length > 0;

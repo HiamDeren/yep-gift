@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GamePage } from './pages/GamePage';
 import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
-import type { FreeGiver } from './utils/givers';
+import { type FreeGiver, receivedCounts } from './utils/draw';
 import type { DbEngine, DrawHistoryItem, GameState, GiftEntry, User } from './types';
 import {
   type ApiResult,
@@ -93,7 +93,10 @@ export function App() {
           : actualGiver
             ? `Tự do (${actualGiver})`
             : 'Tự do',
-      giverNumber: gift.giverType === 'assigned' ? gift.giverNumber : (freeGiver?.number ?? null),
+      giverNumber:
+        (gift.giverType === 'assigned'
+          ? state.users.find((u) => u.id === gift.giverId)?.rowNumber
+          : freeGiver?.number) ?? null,
       drawnAt: now,
     };
 
@@ -105,7 +108,8 @@ export function App() {
       history: [historyItem, ...state.history],
       updatedAt: now,
     };
-    persist(nextState, () => recordDrawRemote(historyItem, actualGiver));
+    const receivedBefore = receivedCounts(state).get(recipient.id) ?? 0;
+    persist(nextState, () => recordDrawRemote(historyItem, receivedBefore, actualGiver));
   };
 
   const handleUndoHistory = (historyId: string) => {

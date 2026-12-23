@@ -57,7 +57,7 @@ Khai báo trong `src/index.css` (`@theme`). Tailwind sinh sẵn class như `bg-s
 | `field-line` | `#8c6f74` | Viền ô nhập và nút viền |
 | `ink` | `#2b0b12` | Chữ chính |
 | `ink-muted` | `#6b4b51` | Chữ phụ |
-| `gold` | `#ffc627` | Nút chính trên sân khấu, số đã trao |
+| `gold` | `#ffc627` | Nút chính trên sân khấu, số của người đã nhận quà |
 | `gold-deep` | `#d99a00` | Cạnh dưới nút vàng |
 | `gold-soft` | `#fff0c2` | Nhãn Chưa trao, khung Trao tự do |
 | `jade` | `#0a6650` | Khung người trao quà |
@@ -72,7 +72,7 @@ Bo góc: `sm` 6px, `md` 10px, `lg` 18px. Bóng: `shadow-ticket`, `shadow-menu`.
 | --- | --- |
 | Nút: `.btn` kèm `.btn-gold`, `.btn-red`, `.btn-line`, `.btn-ghost`, `.btn-danger` | `src/index.css` |
 | Nhãn `.tag-*`, nút lọc `.chip`, ô nhập `.input`, bảng `.list` | `src/index.css` |
-| Bảng số | `src/components/NumberBoard.tsx` |
+| Bảng số của mọi người | `src/components/NumberBoard.tsx` |
 | Vé kết quả | `src/components/ResultTicket.tsx` |
 | Khung sửa bên phải | `src/components/EditorPanel.tsx` |
 | Hộp tải danh sách lên | `src/components/ImportPeopleDialog.tsx` |

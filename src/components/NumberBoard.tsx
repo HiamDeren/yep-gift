@@ -1,38 +1,52 @@
 import type { CSSProperties } from 'react';
-import type { GiftEntry } from '../types';
+import type { User } from '../types';
 
-/** Lô tô board: shows progress and lets the host open a number directly. */
+/** Lô tô board of people: shows who has a gift and lets the host open a number directly. */
 export function NumberBoard({
-  gifts,
+  users,
+  open,
+  received,
   disabled,
   onOpen,
 }: {
-  gifts: GiftEntry[];
+  users: User[];
+  /** Ids of the people who can be drawn in this round. */
+  open: Set<string>;
+  received: Map<string, number>;
   disabled: boolean;
-  onOpen: (gift: GiftEntry) => void;
+  onOpen: (user: User) => void;
 }) {
-  const sorted = [...gifts].sort((a, b) => a.giftNumber - b.giftNumber);
-  const columns = Math.min(14, Math.max(7, Math.ceil(Math.sqrt(gifts.length * 1.1))));
+  const sorted = [...users].sort((a, b) => a.rowNumber - b.rowNumber);
+  const columns = Math.min(14, Math.max(7, Math.ceil(Math.sqrt(users.length * 1.1))));
 
   return (
     <div
       className="board [--cols:7] lg:[--cols:var(--wide-cols)]"
       style={{ '--wide-cols': columns } as CSSProperties}
       role="group"
-      aria-label="Bảng số quà"
+      aria-label="Bảng số của mọi người"
     >
-      {sorted.map((g) => (
-        <button
-          key={g.id}
-          type="button"
-          disabled={g.drawn || disabled}
-          onClick={() => onOpen(g)}
-          className={`cell ${g.drawn ? 'cell-done' : ''}`}
-          aria-label={g.drawn ? `Số ${g.giftNumber}, đã trao` : `Mở số ${g.giftNumber}`}
-        >
-          {g.giftNumber}
-        </button>
-      ))}
+      {sorted.map((u) => {
+        const isOpen = open.has(u.id);
+        const count = received.get(u.id) ?? 0;
+        return (
+          <button
+            key={u.id}
+            type="button"
+            title={u.name}
+            disabled={!isOpen || disabled}
+            onClick={() => onOpen(u)}
+            className={`cell ${isOpen ? '' : count > 0 ? 'cell-done' : 'cell-none'}`}
+            aria-label={
+              isOpen
+                ? `Mở số ${u.rowNumber}, ${u.name}`
+                : `Số ${u.rowNumber}, ${u.name}, ${count > 0 ? `đã nhận ${count} phần` : 'không còn quà để nhận'}`
+            }
+          >
+            {u.rowNumber}
+          </button>
+        );
+      })}
     </div>
   );
 }

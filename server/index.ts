@@ -60,6 +60,8 @@ async function handleApi(request: Request, env: AuthEnv, pathname: string): Prom
       if (!Array.isArray(next?.users) || !Array.isArray(next?.gifts)) {
         return fail(400, 'Dữ liệu không hợp lệ.');
       }
+      // A tab opened before the draw was by person would turn every gift into a pair.
+      if (next.version !== 2) return fail(400, 'Trang này là bản cũ. Tải lại trang.');
       const sql = connect(env.NEON_DATABASE_URL);
       await ensureSchema(sql);
       await replaceState(sql, next);
@@ -71,19 +73,31 @@ async function handleApi(request: Request, env: AuthEnv, pathname: string): Prom
       const body = (await request.json()) as {
         id?: string;
         giftId?: string;
+        recipientId?: string;
+        receivedBefore?: number;
         actualGiverName?: string;
         giverNumber?: number | null;
       };
       if (!body.id || !body.giftId) return fail(400, 'Dữ liệu không hợp lệ.');
+      // A tab opened before the draw was by person does not send these.
+      if (!body.recipientId || !Number.isInteger(body.receivedBefore)) {
+        return fail(400, 'Trang này là bản cũ. Tải lại trang.');
+      }
       const sql = connect(env.NEON_DATABASE_URL);
       await ensureSchema(sql);
-      const recorded = await recordDraw(sql, body.id, body.giftId, {
-        name: body.actualGiverName ?? null,
-        number: Number.isInteger(body.giverNumber) ? body.giverNumber! : null,
+      const recorded = await recordDraw(sql, {
+        historyId: body.id,
+        giftId: body.giftId,
+        recipientId: body.recipientId,
+        receivedBefore: body.receivedBefore!,
+        freeGiver: {
+          name: body.actualGiverName ?? null,
+          number: Number.isInteger(body.giverNumber) ? body.giverNumber! : null,
+        },
       });
       return recorded
         ? Response.json({ ok: true })
-        : fail(409, 'Số quà này đã được trao trước đó.');
+        : fail(409, 'Phần quà này đã được trao, hoặc người này vừa nhận quà trên máy khác.');
     }
 
     case 'POST /api/undo': {

@@ -11,11 +11,10 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS gifts (
     id TEXT PRIMARY KEY,
     gift_number INTEGER UNIQUE NOT NULL,
-    recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipient_id TEXT REFERENCES users(id) ON DELETE SET NULL,
     giver_type TEXT NOT NULL CHECK (giver_type IN ('free', 'assigned')),
     giver_id TEXT REFERENCES users(id) ON DELETE SET NULL,
     giver_name TEXT NOT NULL,
-    giver_number INTEGER,
     note TEXT,
     drawn BOOLEAN NOT NULL DEFAULT FALSE,
     drawn_at TIMESTAMPTZ,

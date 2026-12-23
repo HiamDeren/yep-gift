@@ -358,6 +358,13 @@
     background: var(--color-ticket);
   }
 
+  /* No gift left that this person can receive. */
+  .cell-none {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--color-line);
+    color: var(--color-field-line);
+  }
+
   .stage-foot {
     display: flex;
     align-items: center;
@@ -412,6 +419,14 @@
     font: 400 min(5.6vw, 10dvh) / 1.2 var(--font-display);
     text-wrap: balance;
   }
+  .name-hero.long {
+    font-size: min(4.2vw, 7.5dvh);
+  }
+  .gift-no {
+    margin-top: 6px;
+    font: 400 min(2.2vw, 4.4dvh) / 1.4 var(--font-display);
+    color: var(--color-stage);
+  }
   .giver {
     padding: 18px 24px;
     border-radius: var(--radius-md);
@@ -426,6 +441,14 @@
   .giver-free {
     background: var(--color-gold-soft);
     color: var(--color-ink);
+  }
+  .giver-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-bottom: 4px;
   }
 
   /* Forms */
@@ -668,7 +691,7 @@
       gap: 30px;
       padding-block: 24px 28px;
     }
-    .result-ticket .name-hero {
+    .result-ticket .name-hero:not(.long) {
       font-size: min(5vw, 8.5dvh);
     }
     .result-ticket .giver {
@@ -765,8 +788,14 @@
     .name-hero {
       font-size: clamp(32px, 9.5vw, 64px);
     }
+    .name-hero.long {
+      font-size: clamp(20px, 6.6vw, 48px);
+    }
     .giver b {
       font-size: clamp(22px, 5.8vw, 36px);
+    }
+    .gift-no {
+      font-size: clamp(18px, 4.8vw, 30px);
     }
     .setup-bar {
       flex-wrap: wrap;

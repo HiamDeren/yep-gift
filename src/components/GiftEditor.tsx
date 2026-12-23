@@ -29,11 +29,14 @@ export function GiftEditor({
       setError(`Số ${form.giftNumber} đã có rồi. Chọn số khác nhé.`);
       return;
     }
+    if (!isFree && form.giverId && form.giverId === form.recipientId) {
+      setError('Người trao và người nhận đang là một người.');
+      return;
+    }
     onSave({
       ...form,
       giverId: isFree ? null : (form.giverId ?? null),
       giverName: isFree ? 'Tự do' : form.giverName.trim(),
-      giverNumber: isFree ? null : form.giverNumber,
       note: form.note?.trim() || undefined,
     });
   };
@@ -62,14 +65,11 @@ export function GiftEditor({
       <label className="field">
         <span>Người nhận</span>
         <select
-          required
           className="input"
-          value={form.recipientId}
-          onChange={(e) => patch({ recipientId: e.target.value })}
+          value={form.recipientId ?? ''}
+          onChange={(e) => patch({ recipientId: e.target.value || null })}
         >
-          <option value="" disabled>
-            Chọn người nhận
-          </option>
+          <option value="">Ngẫu nhiên</option>
           {users.map((u) => (
             <option key={u.id} value={u.id}>
               {u.name}
@@ -122,29 +122,15 @@ export function GiftEditor({
               ))}
             </select>
           </label>
-          <div className="grid grid-cols-[1fr_96px] gap-3">
-            <label className="field">
-              <span>Tên hiện trên vé</span>
-              <input
-                required
-                className="input"
-                value={form.giverName}
-                onChange={(e) => patch({ giverName: e.target.value })}
-              />
-            </label>
-            <label className="field">
-              <span>Số</span>
-              <input
-                type="number"
-                min={1}
-                className="input"
-                value={form.giverNumber ?? ''}
-                onChange={(e) =>
-                  patch({ giverNumber: e.target.value ? Number(e.target.value) : null })
-                }
-              />
-            </label>
-          </div>
+          <label className="field">
+            <span>Tên hiện trên vé</span>
+            <input
+              required
+              className="input"
+              value={form.giverName}
+              onChange={(e) => patch({ giverName: e.target.value })}
+            />
+          </label>
         </>
       )}
 
@@ -157,14 +143,16 @@ export function GiftEditor({
         />
       </label>
 
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.drawn}
-          onChange={(e) => patch({ drawn: e.target.checked })}
-        />
-        Đã trao quà này
-      </label>
+      {gift.drawn && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={form.drawn}
+            onChange={(e) => patch({ drawn: e.target.checked })}
+          />
+          Đã trao quà này
+        </label>
+      )}
     </EditorPanel>
   );
 }

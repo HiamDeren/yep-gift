@@ -1,4 +1,5 @@
 import type { GameState, GiftEntry, User } from '../types';
+import { numberByName } from './roster';
 
 type Cell = unknown;
 
@@ -16,6 +17,9 @@ export interface ParsedFile {
 
 export type ImportMode = 'merge' | 'replace';
 
+/** Whether the numbers in the file are gifts the person prepared or gifts set for them. */
+export type ImportRole = 'giver' | 'recipient';
+
 export interface ImportPlan {
   next: Pick<GameState, 'users' | 'gifts' | 'history'>;
   errors: string[];
@@ -25,6 +29,8 @@ export interface ImportPlan {
   movedGifts: number;
   removedGifts: number;
   removedDraws: number;
+  /** Gifts whose set recipient is gone, or turned out to be the person who prepared them. */
+  lostPairs: number;
 }
 
 const MAX_GIFT_NUMBER = 99999;
@@ -136,20 +142,27 @@ export function parseRows(rows: Cell[][]): ParsedFile {
   return { people: [...people.values()], errors, hint };
 }
 
-/** Works out the new lists. Gifts that already exist keep their giver and note. */
+/** Works out the new lists. Gifts that already exist only change the side the file is about. */
 export function planImport(
   state: GameState,
   people: ImportedPerson[],
-  mode: ImportMode
+  mode: ImportMode,
+  role: ImportRole
 ): ImportPlan {
   const errors: string[] = [];
   const userByName = new Map<string, User>();
   for (const u of state.users) {
     if (!userByName.has(nameKey(u.name))) userByName.set(nameKey(u.name), u);
   }
+  const pairs = state.gifts.filter((g) => g.recipientId !== null);
   const giftByNumber = new Map(state.gifts.map((g) => [g.giftNumber, g]));
 
   let rowNumber = mode === 'merge' ? Math.max(0, ...state.users.map((u) => u.rowNumber)) : 0;
+  const historyOf = new Map(state.history.map((h) => [h.giftId, h]));
+  const sideOf = (user: User): Partial<GiftEntry> =>
+    role === 'recipient'
+      ? { recipientId: user.id }
+      : { giverType: 'assigned', giverId: user.id, giverName: user.name };
   let newUsers = 0;
   let newGifts = 0;
   let movedGifts = 0;
@@ -176,24 +189,24 @@ export function planImport(
         fileGifts.set(giftNumber, {
           id: `g-${crypto.randomUUID()}`,
           giftNumber,
-          recipientId: user.id,
+          recipientId: null,
           giverType: 'free',
           giverId: null,
           giverName: 'Tự do',
-          giverNumber: null,
           drawn: false,
+          ...sideOf(user),
         });
-      } else if (gift.recipientId === user.id) {
+      } else if ((role === 'recipient' ? gift.recipientId : gift.giverId) === user.id) {
         fileGifts.set(giftNumber, gift);
       } else {
         if (gift.drawn && mode === 'merge') {
-          const owner = state.users.find((u) => u.id === gift.recipientId)?.name ?? 'người khác';
-          errors.push(`Số ${giftNumber} đã trao cho ${owner}, không chuyển sang ${person.name} được.`);
+          const owner = historyOf.get(gift.id)?.recipientName ?? 'người khác';
+          errors.push(`Quà số ${giftNumber} đã trao cho ${owner}, không đổi sang ${person.name} được.`);
         }
         movedGifts++;
         fileGifts.set(giftNumber, {
           ...gift,
-          recipientId: user.id,
+          ...sideOf(user),
           drawn: false,
           drawnAt: undefined,
           actualGiverName: undefined,
@@ -203,15 +216,25 @@ export function planImport(
   }
 
   const keptUsers = mode === 'merge' ? state.users.filter((u) => !fileUsers.has(u.id)) : [];
-  const users = [...fileUsers.values(), ...keptUsers];
+  // A new list gets fresh numbers; adding to a list never changes a number already handed out.
+  const users =
+    mode === 'replace' ? numberByName([...fileUsers.values()]) : [...fileUsers.values(), ...keptUsers];
   const userIds = new Set(users.map((u) => u.id));
 
   const keptGifts = mode === 'merge' ? state.gifts.filter((g) => !fileGifts.has(g.giftNumber)) : [];
-  const gifts = [...fileGifts.values(), ...keptGifts].map((g) =>
-    g.giverId && !userIds.has(g.giverId) ? { ...g, giverId: null } : g
-  );
+  const gifts = [...fileGifts.values(), ...keptGifts].map((g): GiftEntry => {
+    const giverId = g.giverId && userIds.has(g.giverId) ? g.giverId : null;
+    const isKept = g.recipientId && userIds.has(g.recipientId) && g.recipientId !== giverId;
+    return { ...g, giverId, recipientId: isKept ? g.recipientId : null };
+  });
   const drawnIds = new Set(gifts.filter((g) => g.drawn).map((g) => g.id));
-  const history = state.history.filter((h) => drawnIds.has(h.giftId));
+  const history = state.history.filter((h) => drawnIds.has(h.giftId) && userIds.has(h.recipientId));
+  const keptDraws = new Set(history.map((h) => h.giftId));
+  for (const g of gifts) {
+    if (g.drawn && !keptDraws.has(g.id)) {
+      Object.assign(g, { drawn: false, drawnAt: undefined, actualGiverName: undefined });
+    }
+  }
 
   return {
     next: { users, gifts, history },
@@ -222,6 +245,7 @@ export function planImport(
     movedGifts,
     removedGifts: state.gifts.length + newGifts - gifts.length,
     removedDraws: state.history.length - history.length,
+    lostPairs: pairs.filter((p) => gifts.some((g) => g.id === p.id && g.recipientId === null)).length,
   };
 }
 

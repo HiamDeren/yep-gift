@@ -6,6 +6,8 @@ import { GiftEditor } from '../components/GiftEditor';
 import { ImportPeopleDialog } from '../components/ImportPeopleDialog';
 import { UserEditor } from '../components/UserEditor';
 import type { GameState, GiftEntry, User } from '../types';
+import { spareGifts } from '../utils/draw';
+import { numberByName, upgradeState } from '../utils/roster';
 import { createInitialState } from '../utils/storage';
 
 interface SetupPageProps {
@@ -18,8 +20,8 @@ interface SetupPageProps {
 }
 
 type View = 'gifts' | 'users';
-type GiftFilter = 'all' | 'pending' | 'drawn' | 'assigned' | 'free';
-type UserFilter = 'all' | 'active' | 'excluded' | 'multi_gift' | 'multi_giver' | 'admin';
+type GiftFilter = 'all' | 'pending' | 'drawn' | 'paired' | 'random' | 'free';
+type UserFilter = 'all' | 'received' | 'waiting' | 'paired' | 'multi_giver' | 'admin';
 type Editing =
   | { kind: 'gift'; item: GiftEntry; isNew: boolean }
   | { kind: 'user'; item: User; isNew: boolean };
@@ -31,15 +33,19 @@ interface PendingConfirm {
   action: () => void;
 }
 
-const giverText = (g: GiftEntry) =>
-  g.giverNumber === null ? g.giverName : `${g.giverName}, số ${g.giverNumber}`;
-
 function GiverCell({ gift }: { gift: GiftEntry }) {
   return gift.giverType === 'assigned' ? (
-    <span className="tag tag-giver">{giverText(gift)}</span>
+    <span className="tag tag-giver">{gift.giverName}</span>
   ) : (
     <>Tự do</>
   );
+}
+
+/** Tells the host whether the gifts are enough for everyone, and who depends on the random ones. */
+function supplyText(spare: number): string {
+  if (spare < 0) return `Thiếu ${-spare} phần quà: ${-spare} người sẽ không được nhận.`;
+  if (spare === 0) return 'Đủ quà cho mọi người, không dư.';
+  return `Đủ quà cho mọi người, dư ${spare} phần ngẫu nhiên để quay đợt 2.`;
 }
 
 function StatusTag({ drawn }: { drawn: boolean }) {
@@ -99,31 +105,44 @@ export function SetupPage({
   );
   const nameOf = useMemo(() => new Map(users.map((u) => [u.id, u.name])), [users]);
 
-  const { received, given } = useMemo(() => {
+  const { received, paired, given } = useMemo(() => {
+    const add = (map: Map<string, number[]>, id: string | null | undefined, number: number) => {
+      if (id) map.set(id, [...(map.get(id) ?? []), number]);
+    };
     const received = new Map<string, number[]>();
-    const given = new Map<string, number>();
+    const paired = new Map<string, number[]>();
+    const given = new Map<string, number[]>();
+    for (const h of state.history) add(received, h.recipientId, h.giftNumber);
     for (const g of state.gifts) {
-      received.set(g.recipientId, [...(received.get(g.recipientId) ?? []), g.giftNumber]);
-      if (g.giverId) given.set(g.giverId, (given.get(g.giverId) ?? 0) + 1);
+      add(paired, g.recipientId, g.giftNumber);
+      add(given, g.giverId, g.giftNumber);
     }
-    return { received, given };
-  }, [state.gifts]);
+    return { received, paired, given };
+  }, [state.gifts, state.history]);
+  const receiverOf = useMemo(
+    () => new Map(state.history.map((h) => [h.giftId, h.recipientName])),
+    [state.history]
+  );
+  const recipientText = (g: GiftEntry) =>
+    receiverOf.get(g.id) ?? (g.recipientId ? (nameOf.get(g.recipientId) ?? 'Không rõ') : null);
 
   const giftMatches: Record<GiftFilter, (g: GiftEntry) => boolean> = {
     all: () => true,
     pending: (g) => !g.drawn,
     drawn: (g) => g.drawn,
-    assigned: (g) => g.giverType === 'assigned',
+    paired: (g) => g.recipientId !== null,
+    random: (g) => g.recipientId === null,
     free: (g) => g.giverType === 'free',
   };
   const userMatches: Record<UserFilter, (u: User) => boolean> = {
     all: () => true,
-    active: (u) => received.has(u.id),
-    excluded: (u) => !received.has(u.id),
-    multi_gift: (u) => (received.get(u.id)?.length ?? 0) > 1,
-    multi_giver: (u) => (given.get(u.id) ?? 0) > 1,
+    received: (u) => received.has(u.id),
+    waiting: (u) => !received.has(u.id),
+    paired: (u) => paired.has(u.id),
+    multi_giver: (u) => (given.get(u.id)?.length ?? 0) > 1,
     admin: (u) => u.isAdmin,
   };
+  const spare = spareGifts(state);
   const countGifts = (f: GiftFilter) => state.gifts.filter(giftMatches[f]).length;
   const countUsers = (f: UserFilter) => users.filter(userMatches[f]).length;
 
@@ -133,7 +152,7 @@ export function SetupPage({
     .filter(
       (g) =>
         !q ||
-        (nameOf.get(g.recipientId) ?? '').toLowerCase().includes(q) ||
+        (recipientText(g) ?? '').toLowerCase().includes(q) ||
         g.giverName.toLowerCase().includes(q) ||
         String(g.giftNumber).includes(q)
     )
@@ -172,7 +191,9 @@ export function SetupPage({
   const deleteGift = (gift: GiftEntry) =>
     setPendingConfirm({
       title: `Xóa quà số ${gift.giftNumber}?`,
-      message: `Phần quà của ${nameOf.get(gift.recipientId) ?? 'người này'} sẽ không còn trên bảng số.`,
+      message: recipientText(gift)
+        ? `Đây là phần quà của ${recipientText(gift)}.`
+        : 'Phần quà này sẽ không còn trong thùng.',
       confirmLabel: 'Xóa quà',
       action: () => {
         update({
@@ -194,22 +215,28 @@ export function SetupPage({
   };
 
   const deleteUser = (user: User) => {
-    const count = received.get(user.id)?.length ?? 0;
+    const received = state.history.filter((h) => h.recipientId === user.id).length;
     setPendingConfirm({
       title: `Xóa ${user.name}?`,
       message:
-        count > 0
-          ? `${count} phần quà người này nhận cũng bị xóa theo.`
-          : 'Người này chưa có phần quà nào.',
+        received > 0
+          ? `${received} phần quà người này đã nhận trở lại thùng quà.`
+          : 'Quà ghi sẵn cho người này sẽ chuyển thành ngẫu nhiên.',
       confirmLabel: 'Xóa người',
       action: () => {
-        const removed = new Set(
-          state.gifts.filter((g) => g.recipientId === user.id).map((g) => g.id)
-        );
+        const history = state.history.filter((h) => h.recipientId !== user.id);
+        const given = new Set(history.map((h) => h.giftId));
         update({
           users: state.users.filter((u) => u.id !== user.id),
-          gifts: state.gifts.filter((g) => !removed.has(g.id)),
-          history: state.history.filter((h) => !removed.has(h.giftId)),
+          gifts: state.gifts.map((g) => ({
+            ...g,
+            recipientId: g.recipientId === user.id ? null : g.recipientId,
+            giverId: g.giverId === user.id ? null : g.giverId,
+            ...(g.drawn && !given.has(g.id)
+              ? { drawn: false, drawnAt: undefined, actualGiverName: undefined }
+              : {}),
+          })),
+          history,
         });
         setEditing(null);
       },
@@ -249,6 +276,15 @@ export function SetupPage({
         }),
     });
 
+  const handleRenumber = () =>
+    setPendingConfirm({
+      title: 'Đánh số lại theo tên?',
+      message:
+        'Mọi người được đánh số từ 1 theo thứ tự tên. Nếu đã phát số cho mọi người thì số đó có thể không còn đúng. Bản sao lưu được tải về máy trước.',
+      confirmLabel: 'Đánh số lại',
+      action: () => replaceEverything({ users: numberByName(state.users) }),
+    });
+
   const handleRestoreDefaults = () =>
     setPendingConfirm({
       title: 'Khôi phục danh sách gốc?',
@@ -260,11 +296,15 @@ export function SetupPage({
 
   const handleImport = async (file: File) => {
     try {
-      const parsed = JSON.parse(await file.text()) as GameState;
-      if (!Array.isArray(parsed.users) || !Array.isArray(parsed.gifts)) throw new Error();
+      const raw = JSON.parse(await file.text()) as GameState;
+      if (!Array.isArray(raw.users) || !Array.isArray(raw.gifts)) throw new Error();
+      const isOld = raw.version === undefined;
+      const parsed = isOld ? upgradeState(raw) : raw;
       setPendingConfirm({
         title: 'Thay dữ liệu bằng file này?',
-        message: `File có ${parsed.gifts.length} phần quà và ${parsed.users.length} người. Bản sao lưu của dữ liệu hiện tại được tải về máy trước.`,
+        message: `File có ${parsed.gifts.length} phần quà và ${parsed.users.length} người. ${
+          isOld ? 'File thuộc bản cũ nên không giữ được các lượt đã quay. ' : ''
+        }Bản sao lưu của dữ liệu hiện tại được tải về máy trước.`,
         confirmLabel: 'Thay dữ liệu',
         action: () =>
           replaceEverything({
@@ -286,11 +326,10 @@ export function SetupPage({
       item: {
         id: `g-${crypto.randomUUID()}`,
         giftNumber: Math.max(0, ...state.gifts.map((g) => g.giftNumber)) + 1,
-        recipientId: '',
+        recipientId: null,
         giverType: 'free',
         giverId: null,
         giverName: 'Tự do',
-        giverNumber: null,
         drawn: false,
       },
     });
@@ -341,6 +380,7 @@ export function SetupPage({
             footnote={lastUpdate}
             onExport={downloadBackup}
             onImport={handleImport}
+            onRenumber={handleRenumber}
             onResetDraws={handleResetDraws}
             onRestoreDefaults={handleRestoreDefaults}
           />
@@ -369,7 +409,7 @@ export function SetupPage({
                 onChange={(e) => setSearch(e.target.value)}
                 aria-label="Tìm trong danh sách"
                 placeholder={
-                  view === 'gifts' ? 'Tìm số, người nhận hoặc người trao' : 'Tìm tên hoặc số thứ tự'
+                  view === 'gifts' ? 'Tìm số, người nhận hoặc người trao' : 'Tìm tên hoặc số'
                 }
               />
             </div>
@@ -400,25 +440,12 @@ export function SetupPage({
                   ['all', 'Tất cả', countGifts('all')],
                   ['pending', 'Chưa trao', countGifts('pending')],
                   ['drawn', 'Đã trao', countGifts('drawn')],
-                  ['assigned', 'Có người trao', countGifts('assigned')],
-                  ['free', 'Tự do', countGifts('free')],
+                  ['paired', 'Đúng cặp', countGifts('paired')],
+                  ['random', 'Người nhận ngẫu nhiên', countGifts('random')],
+                  ['free', 'Trao tự do', countGifts('free')],
                 ]}
               />
-              {countUsers('excluded') > 0 && (
-                <p className="mb-3 font-semibold">
-                  {countUsers('excluded')} người chưa có số quà nào nên sẽ không được nhận quà.{' '}
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => {
-                      switchView('users');
-                      setUserFilter('excluded');
-                    }}
-                  >
-                    Xem danh sách
-                  </button>
-                </p>
-              )}
+              <p className={`font-semibold ${spare < 0 ? 'text-danger' : ''}`}>{supplyText(spare)}</p>
               <table className="list">
                 <thead>
                   <tr>
@@ -436,9 +463,11 @@ export function SetupPage({
                     <tr key={g.id} aria-current={editing?.item.id === g.id || undefined}>
                       <td className="no">{g.giftNumber}</td>
                       <td>
-                        <span className="font-semibold">
-                          {nameOf.get(g.recipientId) ?? 'Không rõ'}
-                        </span>
+                        {recipientText(g) ? (
+                          <span className="font-semibold">{recipientText(g)}</span>
+                        ) : (
+                          <span className="text-ink-muted">Ngẫu nhiên</span>
+                        )}
                         {g.note && <span className="block text-sm text-ink-muted">{g.note}</span>}
                         <span className="mt-1 flex flex-wrap items-center gap-2 pb-1 text-sm min-[720px]:hidden">
                           <StatusTag drawn={g.drawn} />
@@ -473,20 +502,20 @@ export function SetupPage({
                 onChange={setUserFilter}
                 options={[
                   ['all', 'Tất cả', countUsers('all')],
-                  ['active', 'Có quà', countUsers('active')],
-                  ['excluded', 'Chưa có quà', countUsers('excluded')],
-                  ['multi_gift', 'Nhận nhiều quà', countUsers('multi_gift')],
-                  ['multi_giver', 'Trao nhiều quà', countUsers('multi_giver')],
+                  ['received', 'Đã nhận quà', countUsers('received')],
+                  ['waiting', 'Chưa nhận quà', countUsers('waiting')],
+                  ['paired', 'Có quà ghi sẵn', countUsers('paired')],
+                  ['multi_giver', 'Tặng nhiều quà', countUsers('multi_giver')],
                   ['admin', 'Ban Tổ Chức', countUsers('admin')],
                 ]}
               />
               <table className="list">
                 <thead>
                   <tr>
-                    <th>STT</th>
+                    <th>Số</th>
                     <th>Họ và tên</th>
-                    <th className="wide">Số quà nhận</th>
-                    <th className="wide">Quà trao đi</th>
+                    <th className="wide">Quà nhận</th>
+                    <th className="wide">Quà tặng</th>
                     <th>
                       <span className="sr-only">Thao tác</span>
                     </th>
@@ -494,10 +523,17 @@ export function SetupPage({
                 </thead>
                 <tbody>
                   {visibleUsers.map((u) => {
-                    const numbers = received.get(u.id)?.join(', ');
+                    const got = received.get(u.id);
+                    const waiting = paired.get(u.id)?.filter((n) => !got?.includes(n)) ?? [];
+                    const gets = [
+                      got && `Đã nhận quà ${got.join(', ')}`,
+                      waiting.length > 0 && `Ghi sẵn quà ${waiting.join(', ')}`,
+                    ]
+                      .filter(Boolean)
+                      .join('. ');
                     return (
                       <tr key={u.id} aria-current={editing?.item.id === u.id || undefined}>
-                        <td className="w-20 text-ink-muted">{u.rowNumber}</td>
+                        <td className="no">{u.rowNumber}</td>
                         <td>
                           <span className="font-semibold">{u.name}</span>
                           {u.isAdmin && (
@@ -506,17 +542,13 @@ export function SetupPage({
                             </span>
                           )}
                           <span className="text-sm text-ink-muted min-[720px]:hidden">
-                            {numbers ? `Nhận số ${numbers}` : 'Chưa có quà'}
+                            {gets || 'Ngẫu nhiên'}
                           </span>
                         </td>
                         <td className="wide">
-                          {numbers ? (
-                            <span className="font-display text-stage">{numbers}</span>
-                          ) : (
-                            <span className="text-ink-muted">Chưa có quà</span>
-                          )}
+                          {gets || <span className="text-ink-muted">Ngẫu nhiên</span>}
                         </td>
-                        <td className="wide">{given.get(u.id) ?? 0}</td>
+                        <td className="wide">{given.get(u.id)?.join(', ')}</td>
                         <td className="text-right">
                           <button
                             type="button"
@@ -559,6 +591,7 @@ export function SetupPage({
             key={editing.item.id}
             user={editing.item}
             isNew={editing.isNew}
+            users={users}
             onSave={saveUser}
             onDelete={() => deleteUser(editing.item)}
             onClose={closeEditor}

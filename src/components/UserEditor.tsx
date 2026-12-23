@@ -5,12 +5,14 @@ import { EditorPanel } from './EditorPanel';
 export function UserEditor({
   user,
   isNew,
+  users,
   onSave,
   onDelete,
   onClose,
 }: {
   user: User;
   isNew: boolean;
+  users: User[];
   onSave: (user: User) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -23,6 +25,11 @@ export function UserEditor({
     const name = form.name.trim();
     if (!name) {
       setError('Nhập họ tên trước khi lưu.');
+      return;
+    }
+    const owner = users.find((u) => u.rowNumber === form.rowNumber && u.id !== form.id);
+    if (owner) {
+      setError(`Số ${form.rowNumber} là của ${owner.name}. Chọn số khác nhé.`);
       return;
     }
     onSave({
@@ -51,7 +58,7 @@ export function UserEditor({
         />
       </label>
       <label className="field">
-        <span>Số thứ tự</span>
+        <span>Số trên bảng</span>
         <input
           type="number"
           min={1}

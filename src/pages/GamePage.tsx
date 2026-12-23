@@ -3,9 +3,16 @@ import confetti from 'canvas-confetti';
 import { Settings, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { HistoryDialog } from '../components/HistoryDialog';
 import { NumberBoard } from '../components/NumberBoard';
-import { ResultTicket, type Turn } from '../components/ResultTicket';
+import { ResultTicket } from '../components/ResultTicket';
 import type { GameState, GiftEntry, User } from '../types';
-import { type FreeGiver, giverCandidates } from '../utils/givers';
+import {
+  currentRound,
+  type FreeGiver,
+  giverCandidates,
+  pickGift,
+  randomItem,
+  receivedCounts,
+} from '../utils/draw';
 import { soundFx } from '../utils/sound';
 
 interface GamePageProps {
@@ -30,21 +37,10 @@ function celebrate() {
   confetti({ ...shared, particleCount: 55, angle: 120, spread: 58, origin: { x: 1, y: 0.65 } });
 }
 
-function randomItem<T>(items: T[]): T {
-  const [random] = crypto.getRandomValues(new Uint32Array(1));
-  return items[random % items.length];
+interface Selection {
+  recipient: User;
+  gift: GiftEntry;
 }
-
-/** Which of a person's several gifts this one is. */
-function turnOf(gifts: GiftEntry[]): Turn {
-  return { current: gifts.filter((g) => g.drawn).length + 1, total: gifts.length };
-}
-
-const sameGiver = (a: GiftEntry, b: GiftEntry) =>
-  b.giverType === 'assigned' &&
-  (a.giverId
-    ? a.giverId === b.giverId
-    : a.giverName.trim().toLowerCase() === b.giverName.trim().toLowerCase());
 
 export function GamePage({
   state,
@@ -56,17 +52,18 @@ export function GamePage({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isSpinning, setIsSpinning] = useState(false);
   const [rollingNumber, setRollingNumber] = useState<number | null>(null);
-  const [selectedGift, setSelectedGift] = useState<GiftEntry | null>(null);
+  const [selected, setSelected] = useState<Selection | null>(null);
   const [freeGiver, setFreeGiver] = useState<FreeGiver | null>(null);
   const [rollingGiver, setRollingGiver] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const spinTimer = useRef<number | undefined>(undefined);
 
-  // Every gift is one number, and a number only leaves the draw once that gift is given.
-  const remaining = useMemo(() => state.gifts.filter((g) => !g.drawn), [state.gifts]);
+  const round = useMemo(() => currentRound(state), [state]);
+  const received = useMemo(() => receivedCounts(state), [state]);
+  const open = useMemo(() => new Set(round.people.map((u) => u.id)), [round]);
   const total = state.gifts.length;
-  const drawnCount = total - remaining.length;
-  const recipient = selectedGift && state.users.find((u) => u.id === selectedGift.recipientId);
+  const drawnCount = state.gifts.filter((g) => g.drawn).length;
+  const giftsLeft = total - drawnCount;
   const lastDraw = state.history[0];
 
   useEffect(() => {
@@ -95,20 +92,22 @@ export function GamePage({
     tick();
   }, []);
 
-  const reveal = useCallback((gift: GiftEntry) => {
+  const reveal = useCallback((recipient: User) => {
+    const gift = pickGift(state, recipient);
     setIsSpinning(false);
     setRollingNumber(null);
-    setSelectedGift(gift);
+    if (!gift) return;
+    setSelected({ recipient, gift });
     window.scrollTo(0, 0);
     soundFx.win();
     celebrate();
-    if (gift.giverType === 'free') pickGiver(giverCandidates(state, gift));
+    if (gift.giverType === 'free') pickGiver(giverCandidates(state, recipient.id));
   }, [state, pickGiver]);
 
   const spin = useCallback(() => {
-    if (isSpinning || selectedGift || remaining.length === 0) return;
+    if (isSpinning || selected || round.people.length === 0) return;
 
-    const winner = randomItem(remaining);
+    const winner = randomItem(round.people);
     if (prefersReducedMotion()) {
       reveal(winner);
       return;
@@ -120,7 +119,7 @@ export function GamePage({
     const tick = () => {
       step++;
       const progress = step / SPIN_STEPS;
-      setRollingNumber(remaining[Math.floor(Math.random() * remaining.length)].giftNumber);
+      setRollingNumber(round.people[Math.floor(Math.random() * round.people.length)].rowNumber);
       soundFx.tick(step, progress);
       spinTimer.current = window.setTimeout(
         step < SPIN_STEPS ? tick : () => reveal(winner),
@@ -128,7 +127,7 @@ export function GamePage({
       );
     };
     tick();
-  }, [isSpinning, selectedGift, remaining, reveal]);
+  }, [isSpinning, selected, round, reveal]);
 
   // Space bar spins, so a presenter remote or keyboard works without aiming the mouse.
   useEffect(() => {
@@ -144,7 +143,7 @@ export function GamePage({
 
   const backToBoard = () => {
     window.clearTimeout(spinTimer.current);
-    setSelectedGift(null);
+    setSelected(null);
     setFreeGiver(null);
     setRollingGiver(null);
   };
@@ -155,27 +154,38 @@ export function GamePage({
   };
 
   const confirm = () => {
-    if (!selectedGift || !recipient || rollingGiver !== null) return;
+    if (!selected || rollingGiver !== null) return;
     soundFx.given();
-    onConfirmDraw(selectedGift, recipient, freeGiver);
+    onConfirmDraw(selected.gift, selected.recipient, freeGiver);
     backToBoard();
   };
 
   const otherGivers =
-    selectedGift?.giverType === 'free'
-      ? giverCandidates(state, selectedGift, freeGiver?.userId)
+    selected?.gift.giverType === 'free'
+      ? giverCandidates(state, selected.recipient.id, freeGiver?.userId)
       : [];
+  // Every gift set to be given by the same person as this one.
+  const giverGifts = state.gifts.filter(
+    (g) =>
+      selected?.gift.giverType === 'assigned' &&
+      g.giverType === 'assigned' &&
+      (selected.gift.giverId
+        ? g.giverId === selected.gift.giverId
+        : g.giverName.trim().toLowerCase() === selected.gift.giverName.trim().toLowerCase())
+  );
 
   const spinLabel = isSpinning
     ? 'Đang quay…'
     : total === 0
       ? 'Chưa có quà'
-      : remaining.length === 0
+      : giftsLeft === 0
         ? 'Đã trao hết quà'
-        : 'Quay số';
+        : round.people.length === 0
+          ? 'Không còn người nhận'
+          : 'Quay số';
 
   return (
-    <div className={`on-stage stage ${selectedGift ? '' : 'stage-ready'}`}>
+    <div className={`on-stage stage ${selected ? '' : 'stage-ready'}`}>
       <header className="stage-bar">
         <h1 className="brand">YEP Gift</h1>
         <div className="ml-auto flex items-center gap-3 whitespace-nowrap lg:text-xl">
@@ -208,13 +218,17 @@ export function GamePage({
         </p>
       )}
 
-      {selectedGift && recipient ? (
+      {selected ? (
         <main className="result-main">
           <ResultTicket
-            gift={selectedGift}
-            recipient={recipient}
-            recipientTurn={turnOf(state.gifts.filter((g) => g.recipientId === recipient.id))}
-            giverTurn={turnOf(state.gifts.filter((g) => sameGiver(selectedGift, g)))}
+            gift={selected.gift}
+            recipient={selected.recipient}
+            giftOrder={(received.get(selected.recipient.id) ?? 0) + 1}
+            giver={state.users.find((u) => u.id === selected.gift.giverId)}
+            giverTurn={{
+              current: giverGifts.filter((g) => g.drawn).length + 1,
+              total: giverGifts.length,
+            }}
             freeGiver={freeGiver}
             rollingGiver={rollingGiver}
             onPickAgain={otherGivers.length > 0 ? () => pickGiver(otherGivers) : undefined}
@@ -244,8 +258,8 @@ export function GamePage({
               <section className="ticket ready-ticket">
                 <div className="big-number">{rollingNumber ?? '?'}</div>
                 <p className="foot notch">
-                  {remaining.length > 0
-                    ? `Còn ${remaining.length} phần quà trong thùng`
+                  {round.people.length > 0
+                    ? `Đợt ${round.number}: còn ${round.people.length} người, ${giftsLeft} phần quà`
                     : total > 0
                       ? 'Thùng quà đã hết'
                       : 'Vào Setup để thêm quà'}
@@ -255,21 +269,27 @@ export function GamePage({
                 <button
                   type="button"
                   className="btn btn-gold w-full"
-                  disabled={isSpinning || remaining.length === 0}
+                  disabled={isSpinning || round.people.length === 0}
                   onClick={spin}
                 >
                   {spinLabel}
                 </button>
               </div>
             </div>
-            <NumberBoard gifts={state.gifts} disabled={isSpinning} onOpen={reveal} />
+            <NumberBoard
+              users={state.users}
+              open={open}
+              received={received}
+              disabled={isSpinning}
+              onOpen={reveal}
+            />
           </main>
 
           <footer className="stage-foot">
             {lastDraw ? (
               <>
                 <span>
-                  Vừa trao: {lastDraw.giftNumber} · {lastDraw.recipientName}
+                  Vừa trao: {lastDraw.recipientName}, quà số {lastDraw.giftNumber}
                 </span>
                 <button
                   type="button"
@@ -294,6 +314,7 @@ export function GamePage({
       {showHistory && (
         <HistoryDialog
           history={state.history}
+          users={state.users}
           onUndo={undo}
           onClose={() => setShowHistory(false)}
         />

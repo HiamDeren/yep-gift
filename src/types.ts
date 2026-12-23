@@ -4,6 +4,7 @@ export type DbEngine = 'neon' | 'local';
 
 export interface User {
   id: string;
+  /** The person's number on the board. */
   rowNumber: number;
   name: string;
   isAdmin: boolean;
@@ -13,11 +14,11 @@ export interface User {
 export interface GiftEntry {
   id: string;
   giftNumber: number;
-  recipientId: string;
+  /** Set for a pair: this gift only goes to that person. Null means a random recipient. */
+  recipientId: string | null;
   giverType: GiverType;
   giverId?: string | null;
   giverName: string;
-  giverNumber: number | null;
   note?: string;
   drawn: boolean;
   drawnAt?: string;
@@ -32,6 +33,7 @@ export interface DrawHistoryItem {
   recipientName: string;
   giverType: GiverType;
   giverName: string;
+  /** The giver's number on the board. */
   giverNumber: number | null;
   drawnAt: string;
 }
@@ -42,5 +44,7 @@ export interface GameState {
   gifts: GiftEntry[];
   history: DrawHistoryItem[];
   updatedAt: string;
+  /** 2 since the draw is by person; older backups have none. */
+  version?: number;
   dbEngine?: DbEngine;
 }

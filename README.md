@@ -3,20 +3,19 @@
 Ứng dụng web tổ chức trò chơi bốc thăm & trao quà Year End Party (**YEP Gift**), giao diện vé lô tô (xem [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md)), sử dụng **Vercel** + **Neon Serverless Postgres**.
 
 ## Tính năng chính
-- **Trang Quay Số (`/`)**:
-  - Bấm **Quay số** (hoặc phím cách), hoặc bấm thẳng một ô trên bảng số. Có âm thanh và pháo giấy.
-  - **2 trường hợp tặng quà**:
-    - **Tự do**: App chọn ngẫu nhiên người lên tặng, trừ chính người nhận, ưu tiên người chưa lên trao lần nào. Người được chọn vắng mặt thì bấm "Chọn người khác".
-    - **Chỉ định người tặng**: Hiển thị rõ tên và số STT người lên trao quà.
-    - Mỗi phần quà là một số và số nào cũng được trao. Lên trao không làm mất lượt nhận: một số chỉ rời vòng quay khi phần quà đó đã được trao.
-  - **Hỗ trợ tặng/nhận nhiều phần quà**:
-    - 1 người tặng có thể chuẩn bị nhiều phần quà và được mời lên tặng nhiều lần.
-    - 1 người nhận có thể sở hữu nhiều số quà và nhận nhiều phần quà; quay trúng số nào chỉ loại đúng số đó.
-- **Trang Setup & Số (`/#setup`)**:
+- **Trang Quay Số (`/`)**: một bảng số của mọi người, đánh số theo tên.
+  - Bấm **Quay số** (hoặc phím cách), hoặc bấm thẳng một ô. App bốc người nhận, phần quà và người trao trong một lần. Có âm thanh và pháo giấy.
+  - **Luật quay**, nằm trọn trong [draw.ts](src/utils/draw.ts):
+    1. Quà ghi sẵn người nhận (đúng cặp) chỉ đến đúng người đó.
+    2. Quà còn lại có người nhận ngẫu nhiên, nhưng không bao giờ là người đã chuẩn bị phần quà đó.
+    3. Mỗi đợt chỉ quay trong những người đang nhận ít quà nhất: đợt 1 ai cũng nhận phần đầu, còn dư thì đợt 2 mới nhận phần thứ hai.
+    4. Lên trao không ảnh hưởng lượt nhận.
+  - **Người trao**: quà có ghi người trao thì mời đúng người đó. Quà tự do thì app chọn ngẫu nhiên, ưu tiên người chưa lên trao; người được chọn vắng mặt thì bấm "Chọn người khác".
+- **Trang Setup (`/#setup`)**:
   - Chỉ vào được khi nhập đúng mật khẩu Setup. Mật khẩu do máy chủ kiểm tra (biến `SETUP_PIN`), không nằm trong code hay dữ liệu gửi xuống trình duyệt. Phiên đăng nhập kéo dài 12 giờ.
-  - Quản lý tách biệt **Số Quà** và **Danh sách Người chơi** (không hiển thị bộ phận; người không có số quà tự động không tham gia).
-  - **Tải danh sách lên** từ file Excel/CSV gồm họ tên, số lượng quà và các số quà. File được kiểm tra từng dòng và xem trước trước khi lưu. File mẫu: [mau-danh-sach.xlsx](public/mau-danh-sach.xlsx).
-  - Reset lượt quay, khôi phục dữ liệu PDF gốc, Export/Import JSON.
+  - Quản lý **Quà** (người trao, người nhận ghi sẵn hoặc ngẫu nhiên) và **Người chơi**. Ai có trong danh sách đều được quay, nên người không tham gia thì xóa khỏi danh sách. Setup báo thiếu hay dư bao nhiêu phần quà.
+  - **Tải danh sách lên** từ file Excel/CSV gồm họ tên, số lượng quà và các số quà; chọn số quà đó là quà người ấy chuẩn bị hay quà dành cho người ấy. File được kiểm tra từng dòng và xem trước trước khi lưu. File mẫu: [mau-danh-sach.xlsx](public/mau-danh-sach.xlsx).
+  - Reset lượt quay, đánh số lại theo tên, khôi phục dữ liệu PDF gốc, Export/Import JSON.
 
 ## Neon Postgres và mật khẩu Setup
 Project Vercel `yep-gift` cần 2 biến môi trường (**Settings → Environment Variables**):
