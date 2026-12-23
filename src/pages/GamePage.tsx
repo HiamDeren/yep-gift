@@ -11,12 +11,13 @@ import { soundFx } from '../utils/sound';
 interface GamePageProps {
   state: GameState;
   warning: string | null;
-  onConfirmDraw: (gift: GiftEntry, recipient: User, freeGiver: FreeGiver) => void;
+  onConfirmDraw: (gift: GiftEntry, recipient: User, freeGiver: FreeGiver | null) => void;
   onUndoHistory: (historyId: string) => void;
   onOpenSetup: () => void;
 }
 
 const SPIN_STEPS = 28;
+const GIVER_STEPS = 14;
 
 const prefersReducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -29,47 +30,9 @@ function celebrate() {
   confetti({ ...shared, particleCount: 55, angle: 120, spread: 58, origin: { x: 1, y: 0.65 } });
 }
 
-/** Reads what the host typed for a free gift: digits mean a number on the board. */
-function resolveFreeGiver(
-  input: string,
-  current: GiftEntry,
-  state: GameState,
-  excluded: Set<number>
-): FreeGiver {
-  const value = input.trim();
-  if (!/^#?\d+$/.test(value)) return { name: value, number: null };
-
-  const number = Number(value.replace('#', ''));
-  const gift = state.gifts.find((g) => g.giftNumber === number);
-  const owner = gift && state.users.find((u) => u.id === gift.recipientId);
-  if (!gift || !owner) {
-    return {
-      name: '',
-      number: null,
-      error: `Số ${number} không có trên bảng. Nhập số khác, hoặc nhập tên người trao.`,
-    };
-  }
-  if (owner.id === current.recipientId) {
-    return {
-      name: '',
-      number: null,
-      error: `Số ${number} là của chính người nhận quà. Nhập số của người lên trao.`,
-    };
-  }
-  if (excluded.has(number)) {
-    return {
-      name: '',
-      number: null,
-      error: `Số ${number} (${owner.name}) đã lên trao và bị loại rồi. Nhập số khác.`,
-    };
-  }
-  return {
-    name: owner.name,
-    number,
-    note: gift.drawn
-      ? `Số ${number} đã nhận quà nên không còn trong vòng quay.`
-      : `Số ${number} sẽ được loại khỏi vòng quay.`,
-  };
+function randomItem<T>(items: T[]): T {
+  const [random] = crypto.getRandomValues(new Uint32Array(1));
+  return items[random % items.length];
 }
 
 /** Which of a person's several gifts this one is. */
@@ -94,7 +57,8 @@ export function GamePage({
   const [isSpinning, setIsSpinning] = useState(false);
   const [rollingNumber, setRollingNumber] = useState<number | null>(null);
   const [selectedGift, setSelectedGift] = useState<GiftEntry | null>(null);
-  const [giverInput, setGiverInput] = useState('');
+  const [freeGiver, setFreeGiver] = useState<FreeGiver | null>(null);
+  const [rollingGiver, setRollingGiver] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const spinTimer = useRef<number | undefined>(undefined);
 
@@ -109,10 +73,6 @@ export function GamePage({
   const drawnCount = total - remaining.length;
   const recipient = selectedGift && state.users.find((u) => u.id === selectedGift.recipientId);
   const lastDraw = state.history[0];
-  const freeGiver: FreeGiver =
-    selectedGift?.giverType === 'free'
-      ? resolveFreeGiver(giverInput, selectedGift, state, excluded)
-      : { name: '', number: null };
 
   useEffect(() => {
     soundFx.setEnabled(soundEnabled);
@@ -120,21 +80,52 @@ export function GamePage({
 
   useEffect(() => () => window.clearTimeout(spinTimer.current), []);
 
+  /** Everyone who can give this gift: still in the draw, and not the person receiving it. */
+  const giversFor = useCallback(
+    (gift: GiftEntry): FreeGiver[] =>
+      remaining.flatMap((g) => {
+        const owner = state.users.find((u) => u.id === g.recipientId);
+        return owner && owner.id !== gift.recipientId
+          ? [{ name: owner.name, number: g.giftNumber }]
+          : [];
+      }),
+    [remaining, state.users]
+  );
+
+  const pickGiver = useCallback((candidates: FreeGiver[]) => {
+    if (candidates.length === 0) return;
+    const chosen = randomItem(candidates);
+    let step = 0;
+    const tick = () => {
+      if (step === GIVER_STEPS || prefersReducedMotion()) {
+        setRollingGiver(null);
+        setFreeGiver(chosen);
+        soundFx.match();
+        return;
+      }
+      step++;
+      const progress = step / GIVER_STEPS;
+      setRollingGiver(candidates[Math.floor(Math.random() * candidates.length)].number);
+      soundFx.tick(step, progress);
+      spinTimer.current = window.setTimeout(tick, 60 + progress ** 2 * 130);
+    };
+    tick();
+  }, []);
+
   const reveal = useCallback((gift: GiftEntry) => {
     setIsSpinning(false);
     setRollingNumber(null);
-    setGiverInput('');
     setSelectedGift(gift);
     window.scrollTo(0, 0);
     soundFx.win();
     celebrate();
-  }, []);
+    if (gift.giverType === 'free') pickGiver(giversFor(gift));
+  }, [giversFor, pickGiver]);
 
   const spin = useCallback(() => {
     if (isSpinning || selectedGift || remaining.length === 0) return;
 
-    const [random] = crypto.getRandomValues(new Uint32Array(1));
-    const winner = remaining[random % remaining.length];
+    const winner = randomItem(remaining);
     if (prefersReducedMotion()) {
       reveal(winner);
       return;
@@ -168,15 +159,11 @@ export function GamePage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [spin, showHistory]);
 
-  // Pops once when the typed number turns into a person.
-  const matchedNumber = freeGiver.number;
-  useEffect(() => {
-    if (matchedNumber !== null) soundFx.match();
-  }, [matchedNumber]);
-
   const backToBoard = () => {
+    window.clearTimeout(spinTimer.current);
     setSelectedGift(null);
-    setGiverInput('');
+    setFreeGiver(null);
+    setRollingGiver(null);
   };
 
   const undo = (historyId: string) => {
@@ -185,11 +172,16 @@ export function GamePage({
   };
 
   const confirm = () => {
-    if (!selectedGift || !recipient || freeGiver.error) return;
+    if (!selectedGift || !recipient || rollingGiver !== null) return;
     soundFx.given();
     onConfirmDraw(selectedGift, recipient, freeGiver);
     backToBoard();
   };
+
+  const otherGivers =
+    selectedGift?.giverType === 'free'
+      ? giversFor(selectedGift).filter((g) => g.number !== freeGiver?.number)
+      : [];
 
   const spinLabel = isSpinning
     ? 'Đang quay…'
@@ -240,16 +232,15 @@ export function GamePage({
             recipient={recipient}
             recipientTurn={turnOf(inPlay.filter((g) => g.recipientId === recipient.id))}
             giverTurn={turnOf(inPlay.filter((g) => sameGiver(selectedGift, g)))}
-            giverInput={giverInput}
-            onGiverInputChange={setGiverInput}
             freeGiver={freeGiver}
-            onSubmit={confirm}
+            rollingGiver={rollingGiver}
+            onPickAgain={otherGivers.length > 0 ? () => pickGiver(otherGivers) : undefined}
           />
           <div className="action-dock flex justify-center gap-6 max-sm:gap-3">
             <button
               type="button"
               className="btn btn-gold max-sm:min-h-14 max-sm:flex-1 max-sm:px-2 max-sm:text-lg"
-              disabled={freeGiver.error !== undefined}
+              disabled={rollingGiver !== null}
               onClick={confirm}
             >
               Đã trao quà

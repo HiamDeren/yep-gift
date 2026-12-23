@@ -77,8 +77,8 @@ export function App() {
     persist(next, () => saveRemoteState(next));
   };
 
-  const handleConfirmDraw = (gift: GiftEntry, recipient: User, freeGiver: FreeGiver) => {
-    const actualGiver = freeGiver.name || undefined;
+  const handleConfirmDraw = (gift: GiftEntry, recipient: User, freeGiver: FreeGiver | null) => {
+    const actualGiver = freeGiver?.name;
     const now = new Date().toISOString();
     const historyItem: DrawHistoryItem = {
       id: `draw-${crypto.randomUUID()}`,
@@ -93,7 +93,7 @@ export function App() {
           : actualGiver
             ? `Tự do (${actualGiver})`
             : 'Tự do',
-      giverNumber: gift.giverType === 'assigned' ? gift.giverNumber : freeGiver.number,
+      giverNumber: gift.giverType === 'assigned' ? gift.giverNumber : (freeGiver?.number ?? null),
       drawnAt: now,
     };
 
