@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local Worker secrets and state
+.dev.vars*
+.wrangler

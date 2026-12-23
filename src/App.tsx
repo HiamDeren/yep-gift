@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Database, Gift, PartyPopper, Settings } from 'lucide-react';
 import { GamePage } from './pages/GamePage';
 import { SetupPage } from './pages/SetupPage';
 import type { DbEngine, DrawHistoryItem, GameState, GiftEntry, User } from './types';
 import {
+  type ApiResult,
   fetchRemoteState,
   loadLocalState,
+  logout,
   recordDrawRemote,
+  saveLocalState,
   saveRemoteState,
   undoDrawRemote,
 } from './utils/storage';
@@ -21,9 +24,16 @@ export function App() {
   const [dbEngine, setDbEngine] = useState<DbEngine>('local');
   const [currentAdmin, setCurrentAdmin] = useState<User | null>(null);
 
+  // Lets a poll notice that a change was made while it was in flight, so its older
+  // snapshot does not overwrite the screen.
+  const writes = useRef({ pending: 0, count: 0 });
+
   const syncFromServer = useCallback(async () => {
+    if (writes.current.pending > 0) return;
+    const startedAt = writes.current.count;
     const res = await fetchRemoteState();
-    setState(res.state);
+    if (!res || writes.current.count !== startedAt) return;
+    if (res.state) setState(res.state);
     setDbEngine(res.dbEngine);
   }, []);
 
@@ -32,18 +42,33 @@ export function App() {
   }, [syncFromServer]);
 
   useEffect(() => {
-    if (tab !== 'game' || dbEngine === 'local') return;
     const id = window.setInterval(syncFromServer, 6000);
     return () => window.clearInterval(id);
-  }, [tab, dbEngine, syncFromServer]);
+  }, [syncFromServer]);
 
   useEffect(() => {
     window.location.hash = tab === 'setup' ? '#setup' : '';
   }, [tab]);
 
+  const persist = async (next: GameState, request: () => Promise<ApiResult>) => {
+    setState(next);
+    saveLocalState(next);
+    if (dbEngine === 'local') return;
+
+    writes.current.count++;
+    writes.current.pending++;
+    const result = await request();
+    writes.current.pending--;
+    if (result.ok) return;
+
+    if (result.status === 401) setCurrentAdmin(null);
+    await syncFromServer();
+    window.alert(`Chưa lưu được vào database: ${result.error}`);
+  };
+
   const updateAndPersist = (next: GameState) => {
-    setState({ ...next, dbEngine });
-    saveRemoteState(next);
+    const nextState = { ...next, dbEngine };
+    persist(nextState, () => saveRemoteState(nextState));
   };
 
   const handleConfirmDraw = (gift: GiftEntry, recipient: User, actualGiver?: string) => {
@@ -76,8 +101,7 @@ export function App() {
       updatedAt: now,
       dbEngine,
     };
-    setState(nextState);
-    recordDrawRemote(nextState, historyItem, actualGiver);
+    persist(nextState, () => recordDrawRemote(historyItem, actualGiver));
   };
 
   const handleUndoHistory = (historyId: string) => {
@@ -94,12 +118,10 @@ export function App() {
       updatedAt: new Date().toISOString(),
       dbEngine,
     };
-    setState(nextState);
-    undoDrawRemote(nextState, historyId, target.giftId);
+    persist(nextState, () => undoDrawRemote(historyId));
   };
 
-  const engineLabel =
-    dbEngine === 'neon' ? 'Neon Postgres' : dbEngine === 'kv' ? 'Cloudflare KV' : 'Local Mode';
+  const engineLabel = dbEngine === 'neon' ? 'Neon Postgres' : 'Local Mode';
 
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-amber-100/70 via-[#FFFBF4] to-rose-50/50 text-stone-900">
@@ -128,9 +150,7 @@ export function App() {
               className={`hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold sm:flex ${
                 dbEngine === 'neon'
                   ? 'bg-emerald-100 text-emerald-800'
-                  : dbEngine === 'kv'
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-stone-100 text-stone-600'
+                  : 'bg-stone-100 text-stone-600'
               }`}
             >
               <Database className="h-3.5 w-3.5" />
@@ -179,7 +199,10 @@ export function App() {
             state={state}
             currentAdmin={currentAdmin}
             onLogin={(admin) => setCurrentAdmin(admin)}
-            onLogout={() => setCurrentAdmin(null)}
+            onLogout={() => {
+              setCurrentAdmin(null);
+              logout();
+            }}
             onUpdateState={updateAndPersist}
           />
         )}

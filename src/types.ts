@@ -1,6 +1,6 @@
 export type GiverType = 'free' | 'assigned';
 
-export type DbEngine = 'neon' | 'kv' | 'local';
+export type DbEngine = 'neon' | 'local';
 
 export interface User {
   id: string;
@@ -8,7 +8,6 @@ export interface User {
   name: string;
   isAdmin: boolean;
   adminRole?: string;
-  adminPin?: string;
 }
 
 export interface GiftEntry {

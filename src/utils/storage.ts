@@ -38,74 +38,50 @@ export function saveLocalState(state: GameState): void {
   }
 }
 
-export async function fetchRemoteState(): Promise<{ state: GameState; dbEngine: DbEngine }> {
+/** Returns null when the server cannot be reached, so callers keep what is on screen. */
+export async function fetchRemoteState(): Promise<{
+  state: GameState | null;
+  dbEngine: DbEngine;
+} | null> {
   try {
     const res = await fetch('/api/state', { cache: 'no-store' });
-    if (!res.ok) throw new Error('API unavailable');
+    if (!res.ok) return null;
     const data = (await res.json()) as { state: GameState | null; dbEngine?: DbEngine };
-    const engine: DbEngine = data.dbEngine ?? 'local';
-    if (data.state && Array.isArray(data.state.users) && Array.isArray(data.state.gifts)) {
-      saveLocalState(data.state);
-      return { state: { ...data.state, dbEngine: engine }, dbEngine: engine };
-    }
-    return { state: { ...loadLocalState(), dbEngine: engine }, dbEngine: engine };
+    if (data.state) saveLocalState(data.state);
+    return { state: data.state, dbEngine: data.dbEngine ?? 'local' };
   } catch {
-    return { state: { ...loadLocalState(), dbEngine: 'local' }, dbEngine: 'local' };
+    return null;
   }
 }
 
-export async function saveRemoteState(state: GameState): Promise<boolean> {
-  saveLocalState(state);
+export interface ApiResult {
+  ok: boolean;
+  status: number;
+  error?: string;
+}
+
+async function send(method: string, path: string, body?: unknown): Promise<ApiResult> {
   try {
-    const res = await fetch('/api/state', {
-      method: 'PUT',
+    const res = await fetch(path, {
+      method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(state),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
-    return res.ok;
+    if (res.ok) return { ok: true, status: res.status };
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return { ok: false, status: res.status, error: data.error ?? `Lỗi máy chủ (${res.status}).` };
   } catch {
-    return false;
+    return { ok: false, status: 0, error: 'Mất kết nối mạng.' };
   }
 }
 
-export async function recordDrawRemote(
-  state: GameState,
-  item: DrawHistoryItem,
-  actualGiverName?: string
-): Promise<void> {
-  saveLocalState(state);
-  if (state.dbEngine === 'neon') {
-    try {
-      const res = await fetch('/api/draw', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...item, actualGiverName }),
-      });
-      if (res.ok) return;
-    } catch {
-      // fall through
-    }
-  }
-  await saveRemoteState(state);
-}
+export const login = (pin: string) => send('POST', '/api/login', { pin });
 
-export async function undoDrawRemote(
-  state: GameState,
-  historyId: string,
-  giftId: string
-): Promise<void> {
-  saveLocalState(state);
-  if (state.dbEngine === 'neon') {
-    try {
-      const res = await fetch('/api/undo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ historyId, giftId }),
-      });
-      if (res.ok) return;
-    } catch {
-      // fall through
-    }
-  }
-  await saveRemoteState(state);
-}
+export const logout = () => send('POST', '/api/logout');
+
+export const saveRemoteState = (state: GameState) => send('PUT', '/api/state', state);
+
+export const recordDrawRemote = (item: DrawHistoryItem, actualGiverName?: string) =>
+  send('POST', '/api/draw', { id: item.id, giftId: item.giftId, actualGiverName });
+
+export const undoDrawRemote = (historyId: string) => send('POST', '/api/undo', { historyId });

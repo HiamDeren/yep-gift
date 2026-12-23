@@ -1,4 +1,5 @@
--- Neon Serverless Postgres Schema for YEP Gift
+-- Neon Serverless Postgres schema for YEP Gift.
+-- The Worker imports this file and runs it on first request, so keep every statement idempotent.
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -6,7 +7,6 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   admin_role TEXT,
-  admin_pin TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS gifts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS gifts_recipient_id_idx ON gifts (recipient_id);
+
+CREATE INDEX IF NOT EXISTS gifts_giver_id_idx ON gifts (giver_id);
+
 CREATE TABLE IF NOT EXISTS draw_history (
   id TEXT PRIMARY KEY,
   gift_id TEXT NOT NULL REFERENCES gifts(id) ON DELETE CASCADE,
@@ -36,6 +40,8 @@ CREATE TABLE IF NOT EXISTS draw_history (
   giver_number INTEGER,
   drawn_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS draw_history_gift_id_idx ON draw_history (gift_id);
 
 CREATE TABLE IF NOT EXISTS app_meta (
   key TEXT PRIMARY KEY,

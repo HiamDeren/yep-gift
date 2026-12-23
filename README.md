@@ -12,12 +12,23 @@
     - 1 người tặng có thể chuẩn bị nhiều phần quà và được mời lên tặng nhiều lần (không bị loại sau 1 lần tặng).
     - 1 người nhận có thể sở hữu nhiều số quà và nhận nhiều phần quà; quay trúng số nào chỉ loại đúng số đó.
 - **Trang Setup & Số (`/#setup`)**:
-  - Phân quyền 3 tài khoản Ban Tổ Chức (mã PIN mặc định: `2026`, chỉnh sửa được trực tiếp trên web).
+  - Chỉ vào được khi nhập đúng mật khẩu Setup. Mật khẩu do Worker kiểm tra (Secret `SETUP_PIN`), không nằm trong code hay dữ liệu gửi xuống trình duyệt. Phiên đăng nhập kéo dài 12 giờ.
   - Quản lý tách biệt **Số Quà** và **Danh sách Người chơi** (không hiển thị bộ phận; người không có số quà tự động không tham gia).
   - Reset lượt quay, khôi phục dữ liệu PDF gốc, Export/Import JSON.
 
-## Cấu hình Neon Postgres trên Cloudflare Workers
-1. Tạo database Postgres miễn phí tại [Neon](https://neon.tech) và copy **Connection String** (`postgres://...`).
-2. Vào **Cloudflare Dashboard → Workers & Pages → `yep-gift` → Settings → Variables and Secrets**.
-3. Thêm Secret tên **`DATABASE_URL`** với giá trị là Neon Connection String.
-4. Khi mở web lần đầu, Worker sẽ tự động tạo các bảng trong Neon ([schema.sql](db/schema.sql)) và nạp dữ liệu ban đầu!
+## Neon Postgres và mật khẩu Setup
+Worker cần 2 Secret (**Cloudflare Dashboard → Workers & Pages → `yep-gift` → Settings → Variables and Secrets**):
+
+| Secret | Giá trị |
+| --- | --- |
+| `NEON_DATABASE_URL` | Connection string của project Neon `yep-gift` |
+| `SETUP_PIN` | Mật khẩu vào trang Setup. Đổi giá trị này là đổi mật khẩu và đăng xuất mọi phiên cũ |
+
+Repo này public, **không commit hai giá trị trên**. Lần mở web đầu tiên Worker tự tạo bảng ([schema.sql](db/schema.sql)) và nạp dữ liệu gốc.
+
+## Chạy và deploy
+```bash
+npm install
+npm run deploy      # build + wrangler deploy
+npm run dev:worker  # chạy thử cả API, cần file .dev.vars chứa 2 secret trên
+```

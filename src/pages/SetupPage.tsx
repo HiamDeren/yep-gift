@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GameState, GiftEntry, GiverType, User } from '../types';
-import { createInitialState } from '../utils/storage';
+import { createInitialState, login } from '../utils/storage';
 
 interface SetupPageProps {
   state: GameState;
@@ -45,6 +45,7 @@ export function SetupPage({
   const [selectedAdminId, setSelectedAdminId] = useState<string>(admins[0]?.id ?? '');
   const [pinInput, setPinInput] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const [setupTab, setSetupTab] = useState<SetupTab>('gifts');
   const [search, setSearch] = useState('');
@@ -128,19 +129,22 @@ export function SetupPage({
       .sort((a, b) => a.rowNumber - b.rowNumber);
   }, [state.users, userCounts, userFilter, search]);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const admin = admins.find((a) => a.id === selectedAdminId) ?? admins[0];
     if (!admin) {
       setLoginError('Không tìm thấy tài khoản quản trị.');
       return;
     }
-    if ((admin.adminPin ?? '2026') !== pinInput.trim()) {
-      setLoginError('Mã PIN không đúng (mặc định: 2026).');
+    setIsLoggingIn(true);
+    const result = await login(pinInput);
+    setIsLoggingIn(false);
+    setPinInput('');
+    if (!result.ok) {
+      setLoginError(result.error ?? 'Không đăng nhập được.');
       return;
     }
     setLoginError('');
-    setPinInput('');
     onLogin(admin);
   };
 
@@ -157,7 +161,7 @@ export function SetupPage({
             </div>
             <h1 className="text-xl font-extrabold text-stone-900">Setup & Quản lý YEP Gift</h1>
             <p className="mt-1 text-xs text-stone-500">
-              Chỉ dành cho {admins.length} thành viên Ban Tổ Chức được cấp quyền.
+              Nhập đúng mật khẩu Ban Tổ Chức để vào phần Setup.
             </p>
           </div>
 
@@ -181,15 +185,19 @@ export function SetupPage({
 
             <div>
               <label className="mb-1.5 block text-xs font-bold text-stone-700">
-                Mã PIN xác thực
+                Mật khẩu Setup
               </label>
               <div className="relative">
                 <KeyRound className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-stone-400" />
                 <input
                   type="password"
+                  inputMode="numeric"
+                  autoComplete="current-password"
+                  autoFocus
+                  required
                   value={pinInput}
                   onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="Nhập mã PIN (mặc định: 2026)"
+                  placeholder="Nhập mật khẩu"
                   className="w-full rounded-xl border border-amber-200 bg-amber-50/40 py-2.5 pl-10 pr-3.5 text-sm text-stone-900 placeholder-stone-400 focus:border-rose-500 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -203,9 +211,10 @@ export function SetupPage({
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 py-3 text-sm font-extrabold text-white shadow-md transition hover:brightness-105"
+              disabled={isLoggingIn}
+              className="w-full rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 py-3 text-sm font-extrabold text-white shadow-md transition hover:brightness-105 disabled:opacity-60"
             >
-              Đăng nhập Quản trị
+              {isLoggingIn ? 'Đang kiểm tra...' : 'Đăng nhập Quản trị'}
             </button>
           </div>
         </form>
@@ -274,6 +283,7 @@ export function SetupPage({
       ...state,
       users: state.users.filter((u) => u.id !== id),
       gifts: state.gifts.filter((g) => g.recipientId !== id),
+      history: state.history.filter((h) => h.recipientId !== id),
       updatedAt: new Date().toISOString(),
       updatedBy: currentAdmin.name,
     });
@@ -376,8 +386,7 @@ export function SetupPage({
           <div className="flex items-center gap-2.5">
             <Database className="h-5 w-5 shrink-0 text-amber-600" />
             <span>
-              <strong>Neon Database:</strong> Chưa cấu hình Secret <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">DATABASE_URL</code> trên Cloudflare Worker — dữ liệu đang lưu tạm trên{' '}
-              <strong>{state.dbEngine === 'kv' ? 'Cloudflare KV' : 'LocalStorage'}</strong>. Thêm <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">DATABASE_URL</code> của Neon để tự động tạo bảng và đồng bộ Postgres!
+              <strong>Neon Database:</strong> Chưa kết nối — dữ liệu chỉ lưu tạm trên trình duyệt này. Kiểm tra Secret <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">NEON_DATABASE_URL</code> trên Cloudflare Worker.
             </span>
           </div>
         </div>
@@ -697,7 +706,7 @@ export function SetupPage({
                       <td className="px-4 py-3 text-center">
                         {u.isAdmin ? (
                           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                            {u.adminRole ?? 'BTC'} (PIN: {u.adminPin ?? '2026'})
+                            {u.adminRole ?? 'BTC'}
                           </span>
                         ) : (
                           <span className="text-xs text-stone-400">Người chơi</span>
@@ -992,7 +1001,6 @@ function UserModal({
       ...form,
       name: form.name.trim(),
       adminRole: form.isAdmin ? form.adminRole?.trim() || 'BTC' : undefined,
-      adminPin: form.isAdmin ? form.adminPin?.trim() || '2026' : undefined,
     });
   };
 
@@ -1042,7 +1050,6 @@ function UserModal({
                 setForm({
                   ...form,
                   isAdmin: e.target.checked,
-                  adminPin: form.adminPin || '2026',
                   adminRole: form.adminRole || 'BTC',
                 })
               }
@@ -1052,7 +1059,7 @@ function UserModal({
           </label>
 
           {form.isAdmin && (
-            <div className="grid grid-cols-2 gap-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
               <div>
                 <label className="mb-1 block text-xs font-bold text-stone-700">Vai trò BTC</label>
                 <input
@@ -1060,15 +1067,6 @@ function UserModal({
                   value={form.adminRole ?? ''}
                   onChange={(e) => setForm({ ...form, adminRole: e.target.value })}
                   className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs text-stone-900"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold text-stone-700">Mã PIN</label>
-                <input
-                  type="text"
-                  value={form.adminPin ?? ''}
-                  onChange={(e) => setForm({ ...form, adminPin: e.target.value })}
-                  className="font-mono-num w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-bold text-rose-600"
                 />
               </div>
             </div>

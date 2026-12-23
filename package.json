@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:worker": "npm run build && wrangler dev",
+    "build:worker": "esbuild worker/index.ts --bundle --minify --format=esm --loader:.sql=text --outfile=dist-worker/worker.js",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
@@ -27,6 +30,7 @@
     "oxlint": "^1.98.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.1.2",
-    "vite": "^8.4.5"
+    "vite": "^8.4.5",
+    "wrangler": "^4.177.0"
   }
 }
