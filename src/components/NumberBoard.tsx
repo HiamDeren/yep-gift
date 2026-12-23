@@ -9,7 +9,7 @@ export function NumberBoard({
   onOpen,
 }: {
   gifts: GiftEntry[];
-  /** Numbers whose owner already came up to give a free gift. */
+  /** Numbers whose owner already came up to give a gift. */
   excluded: Set<number>;
   disabled: boolean;
   onOpen: (gift: GiftEntry) => void;

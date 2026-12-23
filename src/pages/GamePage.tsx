@@ -56,14 +56,19 @@ function resolveFreeGiver(
       error: `Số ${number} là của chính người nhận quà. Nhập số của người lên trao.`,
     };
   }
+  if (excluded.has(number)) {
+    return {
+      name: '',
+      number: null,
+      error: `Số ${number} (${owner.name}) đã lên trao và bị loại rồi. Nhập số khác.`,
+    };
+  }
   return {
     name: owner.name,
     number,
     note: gift.drawn
-      ? `Số ${number} đã nhận quà rồi nên không cần loại.`
-      : excluded.has(number)
-        ? `Số ${number} đã được loại từ trước.`
-        : `Số ${number} sẽ được loại khỏi vòng quay.`,
+      ? `Số ${number} đã nhận quà nên không còn trong vòng quay.`
+      : `Số ${number} sẽ được loại khỏi vòng quay.`,
   };
 }
 

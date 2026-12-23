@@ -46,7 +46,7 @@ export function HistoryDialog({
                 <span className="block font-semibold">{h.recipientName}</span>
                 <span className="block text-sm text-ink-muted">
                   {h.giverType === 'assigned' ? `Người trao: ${h.giverName}` : h.giverName}
-                  {h.giverType === 'free' && h.giverNumber !== null && `, loại số ${h.giverNumber}`}
+                  {h.giverNumber !== null && `, số ${h.giverNumber}`}
                 </span>
               </span>
               <button type="button" className="btn btn-line" onClick={() => onUndo(h.id)}>

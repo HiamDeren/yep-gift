@@ -83,7 +83,7 @@ async function handleApi(request: Request, env: AuthEnv, pathname: string): Prom
       });
       return recorded
         ? Response.json({ ok: true })
-        : fail(409, 'Số quà này đã được trao hoặc đã bị loại trước đó.');
+        : fail(409, 'Số quà này hoặc số người trao đã được dùng trước đó.');
     }
 
     case 'POST /api/undo': {

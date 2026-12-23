@@ -6,10 +6,11 @@
 - **Trang Quay Số (`/`)**:
   - Bấm **Quay số** (hoặc phím cách), hoặc bấm thẳng một ô trên bảng số. Có âm thanh và pháo giấy.
   - **2 trường hợp tặng quà**:
-    - **Tự do**: Mời bất kỳ ai lên tặng. Nhập số của người đó (ví dụ 37), app hiện tên và loại số 37 khỏi vòng quay. Hoàn tác lượt đó thì số được trả lại. Người không có số thì nhập tên.
+    - **Tự do**: Mời bất kỳ ai lên tặng. Nhập số của người đó (ví dụ 37), app hiện tên người đó. Số đã lên trao rồi thì không nhập lại được. Người không có số thì nhập tên.
     - **Chỉ định người tặng**: Hiển thị rõ tên và số STT người lên trao quà.
+    - Trong cả hai trường hợp, số của người lên trao bị loại khỏi vòng quay sau khi trao. Hoàn tác lượt đó thì số được trả lại.
   - **Hỗ trợ tặng/nhận nhiều phần quà**:
-    - 1 người tặng có thể chuẩn bị nhiều phần quà và được mời lên tặng nhiều lần (không bị loại sau 1 lần tặng).
+    - 1 người tặng có thể chuẩn bị nhiều phần quà và được mời lên tặng nhiều lần (số của họ bị loại, nhưng vẫn được mời lên trao các phần quà còn lại).
     - 1 người nhận có thể sở hữu nhiều số quà và nhận nhiều phần quà; quay trúng số nào chỉ loại đúng số đó.
 - **Trang Setup & Số (`/#setup`)**:
   - Chỉ vào được khi nhập đúng mật khẩu Setup. Mật khẩu do máy chủ kiểm tra (biến `SETUP_PIN`), không nằm trong code hay dữ liệu gửi xuống trình duyệt. Phiên đăng nhập kéo dài 12 giờ.
