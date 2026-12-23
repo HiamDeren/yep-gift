@@ -142,7 +142,10 @@ export function parseRows(rows: Cell[][]): ParsedFile {
   return { people: [...people.values()], errors, hint };
 }
 
-/** Works out the new lists. Gifts that already exist only change the side the file is about. */
+/**
+ * Works out the new lists. When adding to a list, gifts that already exist only change the side
+ * the file is about.
+ */
 export function planImport(
   state: GameState,
   people: ImportedPerson[],
@@ -154,11 +157,14 @@ export function planImport(
   for (const u of state.users) {
     if (!userByName.has(nameKey(u.name))) userByName.set(nameKey(u.name), u);
   }
-  const pairs = state.gifts.filter((g) => g.recipientId !== null);
-  const giftByNumber = new Map(state.gifts.map((g) => [g.giftNumber, g]));
+  // A new list starts clean: gift number 5 there is not the old number 5, with its old pair.
+  const oldGifts = mode === 'merge' ? state.gifts : [];
+  const oldHistory = mode === 'merge' ? state.history : [];
+  const pairs = oldGifts.filter((g) => g.recipientId !== null);
+  const giftByNumber = new Map(oldGifts.map((g) => [g.giftNumber, g]));
 
   let rowNumber = mode === 'merge' ? Math.max(0, ...state.users.map((u) => u.rowNumber)) : 0;
-  const historyOf = new Map(state.history.map((h) => [h.giftId, h]));
+  const historyOf = new Map(oldHistory.map((h) => [h.giftId, h]));
   const sideOf = (user: User): Partial<GiftEntry> =>
     role === 'recipient'
       ? { recipientId: user.id }
@@ -199,7 +205,7 @@ export function planImport(
       } else if ((role === 'recipient' ? gift.recipientId : gift.giverId) === user.id) {
         fileGifts.set(giftNumber, gift);
       } else {
-        if (gift.drawn && mode === 'merge') {
+        if (gift.drawn) {
           const owner = historyOf.get(gift.id)?.recipientName ?? 'người khác';
           errors.push(`Quà số ${giftNumber} đã trao cho ${owner}, không đổi sang ${person.name} được.`);
         }
@@ -221,14 +227,14 @@ export function planImport(
     mode === 'replace' ? numberByName([...fileUsers.values()]) : [...fileUsers.values(), ...keptUsers];
   const userIds = new Set(users.map((u) => u.id));
 
-  const keptGifts = mode === 'merge' ? state.gifts.filter((g) => !fileGifts.has(g.giftNumber)) : [];
+  const keptGifts = oldGifts.filter((g) => !fileGifts.has(g.giftNumber));
   const gifts = [...fileGifts.values(), ...keptGifts].map((g): GiftEntry => {
     const giverId = g.giverId && userIds.has(g.giverId) ? g.giverId : null;
     const isKept = g.recipientId && userIds.has(g.recipientId) && g.recipientId !== giverId;
     return { ...g, giverId, recipientId: isKept ? g.recipientId : null };
   });
   const drawnIds = new Set(gifts.filter((g) => g.drawn).map((g) => g.id));
-  const history = state.history.filter((h) => drawnIds.has(h.giftId) && userIds.has(h.recipientId));
+  const history = oldHistory.filter((h) => drawnIds.has(h.giftId) && userIds.has(h.recipientId));
   const keptDraws = new Set(history.map((h) => h.giftId));
   for (const g of gifts) {
     if (g.drawn && !keptDraws.has(g.id)) {
