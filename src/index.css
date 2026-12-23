@@ -697,6 +697,9 @@
     .result-ticket .giver {
       padding-block: 14px;
     }
+    .result-ticket .giver b {
+      font-size: min(2.3vw, 4.8dvh);
+    }
     .result-ticket .who {
       gap: 16px;
       padding-block: 24px;
