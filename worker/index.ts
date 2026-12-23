@@ -18,6 +18,7 @@ const MIME_TYPES: Record<string, string> = {
   json: 'application/json; charset=utf-8',
   png: 'image/png',
   ico: 'image/x-icon',
+  woff2: 'font/woff2',
 };
 
 async function serveAsset(request: Request, env: Env, pathname: string): Promise<Response> {

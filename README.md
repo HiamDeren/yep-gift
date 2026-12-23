@@ -1,10 +1,10 @@
 # YEP Gift — Year End Party 2026
 
-Ứng dụng web tổ chức trò chơi bốc thăm & trao quà Year End Party (**YEP Gift**), thiết kế theo theme sáng vui vẻ dịp cuối năm, sử dụng **Cloudflare Workers** + **Neon Serverless Postgres**.
+Ứng dụng web tổ chức trò chơi bốc thăm & trao quà Year End Party (**YEP Gift**), giao diện vé lô tô (xem [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md)), sử dụng **Cloudflare Workers** + **Neon Serverless Postgres**.
 
 ## Tính năng chính
 - **Trang Quay Số (`/`)**:
-  - 2 chế độ: **Quay Số May Mắn** (âm thanh + confetti) và **Hộp Quà Bí Ẩn**.
+  - Bấm **Quay số** (hoặc phím cách), hoặc bấm thẳng một ô trên bảng số. Có âm thanh và pháo giấy.
   - **2 trường hợp tặng quà**:
     - **Tự do**: Tự bóc quà hoặc mời bất kỳ ai lên tặng.
     - **Chỉ định người tặng**: Hiển thị rõ tên và số STT người lên trao quà.
