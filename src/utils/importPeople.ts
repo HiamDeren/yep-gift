@@ -1,0 +1,290 @@
+import type { GameState, GiftEntry, User } from '../types';
+
+type Cell = unknown;
+
+export interface ImportedPerson {
+  name: string;
+  numbers: number[];
+}
+
+export interface ParsedFile {
+  people: ImportedPerson[];
+  errors: string[];
+  /** How to fix unreadable gift numbers, when there are any. */
+  hint?: string;
+}
+
+export type ImportMode = 'merge' | 'replace';
+
+export interface ImportPlan {
+  next: Pick<GameState, 'users' | 'gifts' | 'history'>;
+  errors: string[];
+  newUsers: number;
+  removedUsers: number;
+  newGifts: number;
+  movedGifts: number;
+  removedGifts: number;
+  removedDraws: number;
+}
+
+const MAX_GIFT_NUMBER = 99999;
+const FORMAT_HINT = 'Trong Excel, đặt cột Số quà ở định dạng Văn bản và ngăn cách các số bằng dấu chấm phẩy.';
+
+const text = (cell: Cell) => (cell == null ? '' : String(cell).normalize('NFC').trim());
+
+const cleanName = (cell: Cell) => text(cell).replace(/\s+/g, ' ');
+
+const nameKey = (name: string) => cleanName(name).toLowerCase();
+
+/** Lowercase without Vietnamese marks, so headers match however they are typed. */
+const plain = (cell: Cell) =>
+  cleanName(cell).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+
+function findColumns(header: Cell[]) {
+  let name = -1;
+  let count = -1;
+  const numbers: number[] = [];
+  Array.from(header, plain).forEach((title, i) => {
+    if (/so luong|^sl\b|quantity|qty|count/.test(title)) {
+      if (count < 0) count = i;
+    } else if (/^stt$|so thu tu|dien thoai|sdt/.test(title)) {
+      return;
+    } else if (/\bten\b|name|user|nguoi nhan|nguoi choi/.test(title)) {
+      if (name < 0) name = i;
+    } else if (/\bso\b|number/.test(title)) {
+      numbers.push(i);
+    }
+  });
+  return name >= 0 && numbers.length > 0 ? { name, count, numbers } : null;
+}
+
+function readNumbers(cell: Cell): { numbers: number[]; bad: string[] } {
+  const numbers: number[] = [];
+  const bad: string[] = [];
+  if (cell instanceof Date) return { numbers, bad: [cell.toLocaleDateString('vi-VN')] };
+  // A numeric cell is a single number: 12.45 there is Excel's reading of "12,45".
+  const parts = typeof cell === 'number' ? [String(cell)] : text(cell).split(/[\s,;/&+]+/);
+  for (const part of parts) {
+    if (!part) continue;
+    const value = Number(part.replace(/^#/, ''));
+    if (/^#?\d+$/.test(part) && value >= 1 && value <= MAX_GIFT_NUMBER) numbers.push(value);
+    else bad.push(part);
+  }
+  return { numbers, bad };
+}
+
+/** Turns sheet rows into people with their gift numbers, and lists every problem by row. */
+export function parseRows(rows: Cell[][]): ParsedFile {
+  const headerIndex = rows.slice(0, 20).findIndex((row) => findColumns(row) !== null);
+  if (headerIndex < 0) {
+    return {
+      people: [],
+      errors: ['Không tìm thấy cột Họ và tên và cột Số quà. Tải file mẫu để xem cách đặt tên cột.'],
+    };
+  }
+
+  const columns = findColumns(rows[headerIndex])!;
+  const people = new Map<string, ImportedPerson>();
+  const ownerOf = new Map<number, string>();
+  const errors: string[] = [];
+  let hint: string | undefined;
+
+  rows.slice(headerIndex + 1).forEach((row, i) => {
+    const line = `Dòng ${headerIndex + i + 2}`;
+    const name = cleanName(row[columns.name]);
+    const countText = columns.count < 0 ? '' : text(row[columns.count]);
+    const cells = columns.numbers.map((c) => readNumbers(row[c]));
+    const numbers = cells.flatMap((c) => c.numbers);
+    const bad = cells.flatMap((c) => c.bad);
+
+    if (!name && !countText && numbers.length === 0 && bad.length === 0) return;
+    if (numbers.length === 0 && /^tong( cong| so)?$/.test(plain(name))) return;
+    if (!name) {
+      errors.push(`${line}: thiếu tên.`);
+      return;
+    }
+    if (bad.length > 0) {
+      errors.push(`${line} (${name}): số quà "${bad.join(', ')}" không hợp lệ.`);
+      hint = FORMAT_HINT;
+      return;
+    }
+    if (countText && Number(countText) !== numbers.length) {
+      errors.push(
+        `${line} (${name}): số lượng ghi ${countText} nhưng có ${numbers.length} số quà${
+          numbers.length > 0 ? ` (${numbers.join(', ')})` : ''
+        }.`
+      );
+      return;
+    }
+
+    // A person may take several rows, one per gift.
+    const key = nameKey(name);
+    const person = people.get(key) ?? { name, numbers: [] };
+    people.set(key, person);
+    for (const n of numbers) {
+      const owner = ownerOf.get(n);
+      if (owner) {
+        errors.push(`${line} (${name}): số ${n} đã thuộc về ${owner}.`);
+      } else {
+        ownerOf.set(n, name);
+        person.numbers.push(n);
+      }
+    }
+  });
+
+  if (people.size === 0 && errors.length === 0) errors.push('File không có người nào.');
+  return { people: [...people.values()], errors, hint };
+}
+
+/** Works out the new lists. Gifts that already exist keep their giver and note. */
+export function planImport(
+  state: GameState,
+  people: ImportedPerson[],
+  mode: ImportMode
+): ImportPlan {
+  const errors: string[] = [];
+  const userByName = new Map<string, User>();
+  for (const u of state.users) {
+    if (!userByName.has(nameKey(u.name))) userByName.set(nameKey(u.name), u);
+  }
+  const giftByNumber = new Map(state.gifts.map((g) => [g.giftNumber, g]));
+
+  let rowNumber = mode === 'merge' ? Math.max(0, ...state.users.map((u) => u.rowNumber)) : 0;
+  let newUsers = 0;
+  let newGifts = 0;
+  let movedGifts = 0;
+  const fileUsers = new Map<string, User>();
+  const fileGifts = new Map<number, GiftEntry>();
+
+  for (const person of people) {
+    const existing = userByName.get(nameKey(person.name));
+    if (!existing) newUsers++;
+    const user: User = existing
+      ? { ...existing, rowNumber: mode === 'replace' ? ++rowNumber : existing.rowNumber }
+      : {
+          id: `u-${crypto.randomUUID()}`,
+          rowNumber: ++rowNumber,
+          name: person.name,
+          isAdmin: false,
+        };
+    fileUsers.set(user.id, user);
+
+    for (const giftNumber of person.numbers) {
+      const gift = giftByNumber.get(giftNumber);
+      if (!gift) {
+        newGifts++;
+        fileGifts.set(giftNumber, {
+          id: `g-${crypto.randomUUID()}`,
+          giftNumber,
+          recipientId: user.id,
+          giverType: 'free',
+          giverId: null,
+          giverName: 'Tự do',
+          giverNumber: null,
+          drawn: false,
+        });
+      } else if (gift.recipientId === user.id) {
+        fileGifts.set(giftNumber, gift);
+      } else {
+        if (gift.drawn && mode === 'merge') {
+          const owner = state.users.find((u) => u.id === gift.recipientId)?.name ?? 'người khác';
+          errors.push(`Số ${giftNumber} đã trao cho ${owner}, không chuyển sang ${person.name} được.`);
+        }
+        movedGifts++;
+        fileGifts.set(giftNumber, {
+          ...gift,
+          recipientId: user.id,
+          drawn: false,
+          drawnAt: undefined,
+          actualGiverName: undefined,
+        });
+      }
+    }
+  }
+
+  // Organizers stay in both modes, otherwise nobody could be picked on the sign-in form.
+  const keptUsers = state.users.filter(
+    (u) => !fileUsers.has(u.id) && (mode === 'merge' || u.isAdmin)
+  );
+  const users = [
+    ...fileUsers.values(),
+    ...keptUsers.map((u) => (mode === 'replace' ? { ...u, rowNumber: ++rowNumber } : u)),
+  ];
+  const userIds = new Set(users.map((u) => u.id));
+
+  const keptGifts = mode === 'merge' ? state.gifts.filter((g) => !fileGifts.has(g.giftNumber)) : [];
+  const gifts = [...fileGifts.values(), ...keptGifts].map((g) =>
+    g.giverId && !userIds.has(g.giverId) ? { ...g, giverId: null } : g
+  );
+  const drawnIds = new Set(gifts.filter((g) => g.drawn).map((g) => g.id));
+  const history = state.history.filter((h) => drawnIds.has(h.giftId));
+
+  return {
+    next: { users, gifts, history },
+    errors,
+    newUsers,
+    removedUsers: state.users.length + newUsers - users.length,
+    newGifts,
+    movedGifts,
+    removedGifts: state.gifts.length + newGifts - gifts.length,
+    removedDraws: state.history.length - history.length,
+  };
+}
+
+/** Minimal CSV reader: quoted cells, and whichever of ; , or tab the header row uses. */
+export function parseCsv(source: string): string[][] {
+  const header = source.split(/\r?\n/).find((l) => l.trim()) ?? '';
+  const delimiter = [';', '\t', ','].reduce((best, d) =>
+    header.split(d).length > header.split(best).length ? d : best
+  );
+
+  const rows: string[][] = [[]];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (source[i + 1] === '"') cell += source[++i];
+      else quoted = false;
+    } else if (c === '"' && !cell.trim()) {
+      quoted = true;
+      cell = '';
+    } else if (c === delimiter || c === '\n') {
+      rows.at(-1)!.push(cell);
+      cell = '';
+      if (c === '\n') rows.push([]);
+    } else if (c !== '\r') {
+      cell += c;
+    }
+  }
+  rows.at(-1)!.push(cell);
+  return rows;
+}
+
+function decodeText(buffer: ArrayBuffer): string {
+  const [a, b] = new Uint8Array(buffer);
+  // Excel's "Unicode Text" export.
+  if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder('windows-1258').decode(buffer);
+  }
+}
+
+export async function readPeopleFile(file: File): Promise<ParsedFile> {
+  if (/\.(csv|tsv|txt)$/i.test(file.name)) {
+    return parseRows(parseCsv(decodeText(await file.arrayBuffer())));
+  }
+  if (!/\.xlsx$/i.test(file.name)) {
+    return { people: [], errors: ['Chỉ đọc được file .xlsx hoặc .csv. Hãy lưu lại file ở một trong hai dạng này.'] };
+  }
+  try {
+    // Loaded on demand: the stage screen never needs it.
+    const { readSheet } = await import('read-excel-file/browser');
+    return parseRows(await readSheet(file));
+  } catch {
+    return { people: [], errors: ['Không mở được file này. Mở bằng Excel rồi lưu lại dạng .xlsx và thử lại.'] };
+  }
+}

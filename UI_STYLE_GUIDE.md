@@ -72,6 +72,7 @@ Bo góc: `sm` 6px, `md` 10px, `lg` 18px. Bóng: `shadow-ticket`, `shadow-menu`.
 | Bảng số | `src/components/NumberBoard.tsx` |
 | Vé kết quả | `src/components/ResultTicket.tsx` |
 | Khung sửa bên phải | `src/components/EditorPanel.tsx` |
+| Hộp tải danh sách lên | `src/components/ImportPeopleDialog.tsx` |
 | Menu Dữ liệu | `src/components/DataMenu.tsx` |
 | Hộp thoại và hộp hỏi lại | `src/components/Dialog.tsx` |
 

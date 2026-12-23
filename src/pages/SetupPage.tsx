@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, Upload } from 'lucide-react';
 import { DataMenu } from '../components/DataMenu';
 import { ConfirmDialog } from '../components/Dialog';
 import { GiftEditor } from '../components/GiftEditor';
+import { ImportPeopleDialog } from '../components/ImportPeopleDialog';
 import { UserEditor } from '../components/UserEditor';
 import type { GameState, GiftEntry, User } from '../types';
 import { createInitialState } from '../utils/storage';
@@ -91,6 +92,7 @@ export function SetupPage({
   const [userFilter, setUserFilter] = useState<UserFilter>('all');
   const [editing, setEditing] = useState<Editing | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [showImport, setShowImport] = useState(false);
   const closeEditor = useCallback(() => setEditing(null), []);
 
   const users = useMemo(
@@ -378,6 +380,14 @@ export function SetupPage({
             </div>
             <button
               type="button"
+              className="btn btn-line min-h-12"
+              onClick={() => setShowImport(true)}
+            >
+              <Upload />
+              Tải danh sách lên
+            </button>
+            <button
+              type="button"
               className="btn btn-red min-h-12"
               onClick={view === 'gifts' ? addGift : addUser}
             >
@@ -547,6 +557,14 @@ export function SetupPage({
           />
         )}
       </div>
+
+      {showImport && (
+        <ImportPeopleDialog
+          state={state}
+          onImport={replaceEverything}
+          onClose={() => setShowImport(false)}
+        />
+      )}
 
       {pendingConfirm && (
         <ConfirmDialog

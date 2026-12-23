@@ -14,6 +14,7 @@
 - **Trang Setup & Số (`/#setup`)**:
   - Chỉ vào được khi nhập đúng mật khẩu Setup. Mật khẩu do máy chủ kiểm tra (biến `SETUP_PIN`), không nằm trong code hay dữ liệu gửi xuống trình duyệt. Phiên đăng nhập kéo dài 12 giờ.
   - Quản lý tách biệt **Số Quà** và **Danh sách Người chơi** (không hiển thị bộ phận; người không có số quà tự động không tham gia).
+  - **Tải danh sách lên** từ file Excel/CSV gồm họ tên, số lượng quà và các số quà. File được kiểm tra từng dòng và xem trước trước khi lưu. File mẫu: [mau-danh-sach.xlsx](public/mau-danh-sach.xlsx).
   - Reset lượt quay, khôi phục dữ liệu PDF gốc, Export/Import JSON.
 
 ## Neon Postgres và mật khẩu Setup
