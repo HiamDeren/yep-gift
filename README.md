@@ -6,7 +6,7 @@
 - **Trang Quay Số (`/`)**:
   - Bấm **Quay số** (hoặc phím cách), hoặc bấm thẳng một ô trên bảng số. Có âm thanh và pháo giấy.
   - **2 trường hợp tặng quà**:
-    - **Tự do**: Tự bóc quà hoặc mời bất kỳ ai lên tặng.
+    - **Tự do**: Mời bất kỳ ai lên tặng. Nhập số của người đó (ví dụ 37), app hiện tên và loại số 37 khỏi vòng quay. Hoàn tác lượt đó thì số được trả lại. Người không có số thì nhập tên.
     - **Chỉ định người tặng**: Hiển thị rõ tên và số STT người lên trao quà.
   - **Hỗ trợ tặng/nhận nhiều phần quà**:
     - 1 người tặng có thể chuẩn bị nhiều phần quà và được mời lên tặng nhiều lần (không bị loại sau 1 lần tặng).

@@ -3,14 +3,15 @@ import confetti from 'canvas-confetti';
 import { Settings, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { HistoryDialog } from '../components/HistoryDialog';
 import { NumberBoard } from '../components/NumberBoard';
-import { ResultTicket, type Turn } from '../components/ResultTicket';
+import { type FreeGiver, ResultTicket, type Turn } from '../components/ResultTicket';
 import type { GameState, GiftEntry, User } from '../types';
+import { excludedNumbers } from '../utils/excluded';
 import { soundFx } from '../utils/sound';
 
 interface GamePageProps {
   state: GameState;
   warning: string | null;
-  onConfirmDraw: (gift: GiftEntry, recipient: User, actualGiver?: string) => void;
+  onConfirmDraw: (gift: GiftEntry, recipient: User, freeGiver: FreeGiver) => void;
   onUndoHistory: (historyId: string) => void;
   onOpenSetup: () => void;
 }
@@ -26,6 +27,44 @@ function celebrate() {
   confetti({ ...shared, particleCount: 95, spread: 80, origin: { y: 0.56 } });
   confetti({ ...shared, particleCount: 55, angle: 60, spread: 58, origin: { x: 0, y: 0.65 } });
   confetti({ ...shared, particleCount: 55, angle: 120, spread: 58, origin: { x: 1, y: 0.65 } });
+}
+
+/** Reads what the host typed for a free gift: digits mean a number on the board. */
+function resolveFreeGiver(
+  input: string,
+  current: GiftEntry,
+  state: GameState,
+  excluded: Set<number>
+): FreeGiver {
+  const value = input.trim();
+  if (!/^#?\d+$/.test(value)) return { name: value, number: null };
+
+  const number = Number(value.replace('#', ''));
+  const gift = state.gifts.find((g) => g.giftNumber === number);
+  const owner = gift && state.users.find((u) => u.id === gift.recipientId);
+  if (!gift || !owner) {
+    return {
+      name: '',
+      number: null,
+      error: `Số ${number} không có trên bảng. Nhập số khác, hoặc nhập tên người trao.`,
+    };
+  }
+  if (owner.id === current.recipientId) {
+    return {
+      name: '',
+      number: null,
+      error: `Số ${number} là của chính người nhận quà. Nhập số của người lên trao.`,
+    };
+  }
+  return {
+    name: owner.name,
+    number,
+    note: gift.drawn
+      ? `Số ${number} đã nhận quà rồi nên không cần loại.`
+      : excluded.has(number)
+        ? `Số ${number} đã được loại từ trước.`
+        : `Số ${number} sẽ được loại khỏi vòng quay.`,
+  };
 }
 
 /** Which of a person's several gifts this one is. */
@@ -50,18 +89,28 @@ export function GamePage({
   const [isSpinning, setIsSpinning] = useState(false);
   const [rollingNumber, setRollingNumber] = useState<number | null>(null);
   const [selectedGift, setSelectedGift] = useState<GiftEntry | null>(null);
-  const [customGiver, setCustomGiver] = useState('');
+  const [giverInput, setGiverInput] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   const spinTimer = useRef<number | undefined>(undefined);
 
-  const remaining = useMemo(() => state.gifts.filter((g) => !g.drawn), [state.gifts]);
-  const total = state.gifts.length;
+  const excluded = useMemo(() => excludedNumbers(state.history), [state.history]);
+  // Everything still in play or already given; excluded numbers count for neither.
+  const inPlay = useMemo(
+    () => state.gifts.filter((g) => g.drawn || !excluded.has(g.giftNumber)),
+    [state.gifts, excluded]
+  );
+  const remaining = useMemo(() => inPlay.filter((g) => !g.drawn), [inPlay]);
+  const total = inPlay.length;
   const drawnCount = total - remaining.length;
   const recipient = selectedGift && state.users.find((u) => u.id === selectedGift.recipientId);
   const lastDraw = state.history[0];
+  const freeGiver: FreeGiver =
+    selectedGift?.giverType === 'free'
+      ? resolveFreeGiver(giverInput, selectedGift, state, excluded)
+      : { name: '', number: null };
 
   useEffect(() => {
-    soundFx.enabled = soundEnabled;
+    soundFx.setEnabled(soundEnabled);
   }, [soundEnabled]);
 
   useEffect(() => () => window.clearTimeout(spinTimer.current), []);
@@ -69,7 +118,7 @@ export function GamePage({
   const reveal = useCallback((gift: GiftEntry) => {
     setIsSpinning(false);
     setRollingNumber(null);
-    setCustomGiver('');
+    setGiverInput('');
     setSelectedGift(gift);
     window.scrollTo(0, 0);
     soundFx.win();
@@ -87,12 +136,13 @@ export function GamePage({
     }
 
     setIsSpinning(true);
+    soundFx.start();
     let step = 0;
     const tick = () => {
       step++;
       const progress = step / SPIN_STEPS;
       setRollingNumber(remaining[Math.floor(Math.random() * remaining.length)].giftNumber);
-      soundFx.tick(0.85 + progress * 0.45);
+      soundFx.tick(step, progress);
       spinTimer.current = window.setTimeout(
         step < SPIN_STEPS ? tick : () => reveal(winner),
         45 + progress ** 2.4 * 230
@@ -113,15 +163,26 @@ export function GamePage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [spin, showHistory]);
 
+  // Pops once when the typed number turns into a person.
+  const matchedNumber = freeGiver.number;
+  useEffect(() => {
+    if (matchedNumber !== null) soundFx.match();
+  }, [matchedNumber]);
+
   const backToBoard = () => {
     setSelectedGift(null);
-    setCustomGiver('');
+    setGiverInput('');
+  };
+
+  const undo = (historyId: string) => {
+    soundFx.back();
+    onUndoHistory(historyId);
   };
 
   const confirm = () => {
-    if (!selectedGift || !recipient) return;
-    const actualGiver = selectedGift.giverType === 'free' ? customGiver.trim() : '';
-    onConfirmDraw(selectedGift, recipient, actualGiver || undefined);
+    if (!selectedGift || !recipient || freeGiver.error) return;
+    soundFx.given();
+    onConfirmDraw(selectedGift, recipient, freeGiver);
     backToBoard();
   };
 
@@ -172,20 +233,27 @@ export function GamePage({
           <ResultTicket
             gift={selectedGift}
             recipient={recipient}
-            recipientTurn={turnOf(state.gifts.filter((g) => g.recipientId === recipient.id))}
-            giverTurn={turnOf(state.gifts.filter((g) => sameGiver(selectedGift, g)))}
-            customGiver={customGiver}
-            onCustomGiverChange={setCustomGiver}
+            recipientTurn={turnOf(inPlay.filter((g) => g.recipientId === recipient.id))}
+            giverTurn={turnOf(inPlay.filter((g) => sameGiver(selectedGift, g)))}
+            giverInput={giverInput}
+            onGiverInputChange={setGiverInput}
+            freeGiver={freeGiver}
+            onSubmit={confirm}
           />
           <div className="action-dock flex justify-center gap-6 max-sm:gap-3">
             <button
               type="button"
               className="btn btn-gold max-sm:min-h-14 max-sm:flex-1 max-sm:px-2 max-sm:text-lg"
+              disabled={freeGiver.error !== undefined}
               onClick={confirm}
             >
               Đã trao quà
             </button>
-            <button type="button" className="btn btn-ghost btn-big max-sm:min-h-14 max-sm:px-2.5 max-sm:text-base" onClick={backToBoard}>
+            <button type="button" className="btn btn-ghost btn-big max-sm:min-h-14 max-sm:px-2.5 max-sm:text-base" onClick={() => {
+                soundFx.back();
+                backToBoard();
+              }}
+            >
               Quay lại số khác
             </button>
           </div>
@@ -215,7 +283,7 @@ export function GamePage({
                 </button>
               </div>
             </div>
-            <NumberBoard gifts={state.gifts} disabled={isSpinning} onOpen={reveal} />
+            <NumberBoard gifts={state.gifts} excluded={excluded} disabled={isSpinning} onOpen={reveal} />
           </main>
 
           <footer className="stage-foot">
@@ -228,7 +296,7 @@ export function GamePage({
                   type="button"
                   className="btn btn-ghost"
                   disabled={isSpinning}
-                  onClick={() => onUndoHistory(lastDraw.id)}
+                  onClick={() => undo(lastDraw.id)}
                 >
                   <Undo2 />
                   Hoàn tác
@@ -247,7 +315,7 @@ export function GamePage({
       {showHistory && (
         <HistoryDialog
           history={state.history}
-          onUndo={onUndoHistory}
+          onUndo={undo}
           onClose={() => setShowHistory(false)}
         />
       )}

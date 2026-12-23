@@ -6,6 +6,7 @@ import { GiftEditor } from '../components/GiftEditor';
 import { ImportPeopleDialog } from '../components/ImportPeopleDialog';
 import { UserEditor } from '../components/UserEditor';
 import type { GameState, GiftEntry, User } from '../types';
+import { excludedNumbers } from '../utils/excluded';
 import { createInitialState } from '../utils/storage';
 
 interface SetupPageProps {
@@ -18,7 +19,7 @@ interface SetupPageProps {
 }
 
 type View = 'gifts' | 'users';
-type GiftFilter = 'all' | 'pending' | 'drawn' | 'assigned' | 'free';
+type GiftFilter = 'all' | 'pending' | 'drawn' | 'excluded' | 'assigned' | 'free';
 type UserFilter = 'all' | 'active' | 'excluded' | 'multi_gift' | 'multi_giver' | 'admin';
 type Editing =
   | { kind: 'gift'; item: GiftEntry; isNew: boolean }
@@ -42,12 +43,13 @@ function GiverCell({ gift }: { gift: GiftEntry }) {
   );
 }
 
-function StatusTag({ drawn }: { drawn: boolean }) {
-  return (
-    <span className={`tag whitespace-nowrap ${drawn ? 'tag-done' : 'tag-wait'}`}>
-      {drawn ? 'Đã trao' : 'Chưa trao'}
-    </span>
-  );
+function StatusTag({ drawn, isOut }: { drawn: boolean; isOut: boolean }) {
+  const [style, label] = drawn
+    ? ['tag-done', 'Đã trao']
+    : isOut
+      ? ['tag-out', 'Đã loại']
+      : ['tag-wait', 'Chưa trao'];
+  return <span className={`tag whitespace-nowrap ${style}`}>{label}</span>;
 }
 
 function FilterChips<T extends string>({
@@ -109,9 +111,11 @@ export function SetupPage({
     return { received, given };
   }, [state.gifts]);
 
+  const excluded = useMemo(() => excludedNumbers(state.history), [state.history]);
   const giftMatches: Record<GiftFilter, (g: GiftEntry) => boolean> = {
     all: () => true,
-    pending: (g) => !g.drawn,
+    pending: (g) => !g.drawn && !excluded.has(g.giftNumber),
+    excluded: (g) => !g.drawn && excluded.has(g.giftNumber),
     drawn: (g) => g.drawn,
     assigned: (g) => g.giverType === 'assigned',
     free: (g) => g.giverType === 'free',
@@ -400,6 +404,7 @@ export function SetupPage({
                   ['all', 'Tất cả', countGifts('all')],
                   ['pending', 'Chưa trao', countGifts('pending')],
                   ['drawn', 'Đã trao', countGifts('drawn')],
+                  ['excluded', 'Đã loại', countGifts('excluded')],
                   ['assigned', 'Có người trao', countGifts('assigned')],
                   ['free', 'Tự do', countGifts('free')],
                 ]}
@@ -426,7 +431,7 @@ export function SetupPage({
                         </span>
                         {g.note && <span className="block text-sm text-ink-muted">{g.note}</span>}
                         <span className="mt-1 flex flex-wrap items-center gap-2 pb-1 text-sm min-[720px]:hidden">
-                          <StatusTag drawn={g.drawn} />
+                          <StatusTag drawn={g.drawn} isOut={excluded.has(g.giftNumber)} />
                           <GiverCell gift={g} />
                         </span>
                       </td>
@@ -434,7 +439,7 @@ export function SetupPage({
                         <GiverCell gift={g} />
                       </td>
                       <td className="wide">
-                        <StatusTag drawn={g.drawn} />
+                        <StatusTag drawn={g.drawn} isOut={excluded.has(g.giftNumber)} />
                       </td>
                       <td className="text-right">
                         <button

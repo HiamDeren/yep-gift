@@ -19,7 +19,8 @@ export function HistoryDialog({
       !q ||
       h.recipientName.toLowerCase().includes(q) ||
       h.giverName.toLowerCase().includes(q) ||
-      String(h.giftNumber).includes(q)
+      String(h.giftNumber).includes(q) ||
+      String(h.giverNumber ?? '').includes(q)
   );
 
   return (
@@ -45,6 +46,7 @@ export function HistoryDialog({
                 <span className="block font-semibold">{h.recipientName}</span>
                 <span className="block text-sm text-ink-muted">
                   {h.giverType === 'assigned' ? `Người trao: ${h.giverName}` : h.giverName}
+                  {h.giverType === 'free' && h.giverNumber !== null && `, loại số ${h.giverNumber}`}
                 </span>
               </span>
               <button type="button" className="btn btn-line" onClick={() => onUndo(h.id)}>

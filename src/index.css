@@ -358,6 +358,13 @@
     background: var(--color-ticket);
   }
 
+  /* Owner already gave a free gift: an empty slot, clearly not a gold "given" one. */
+  .cell-out {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--color-line);
+    color: var(--color-field-line);
+  }
+
   .stage-foot {
     display: flex;
     align-items: center;
@@ -529,6 +536,10 @@
   .tag-done {
     background: var(--color-gold);
   }
+  .tag-out {
+    box-shadow: inset 0 0 0 1.5px var(--color-field-line);
+    color: var(--color-ink-muted);
+  }
   .tag-giver {
     background: var(--color-jade-soft);
     color: var(--color-jade);
@@ -663,10 +674,16 @@
     }
   }
 
-  @media (max-height: 719px) {
+  @media (max-height: 799px) {
     .result-main {
       gap: 30px;
       padding-block: 24px 28px;
+    }
+    .result-ticket .name-hero {
+      font-size: min(5vw, 8.5dvh);
+    }
+    .result-ticket .giver {
+      padding-block: 14px;
     }
     .result-ticket .who {
       gap: 16px;

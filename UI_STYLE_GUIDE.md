@@ -12,6 +12,7 @@ Màn chờ có vé và bảng số. Bấm **Quay số**, hoặc bấm thẳng m�
 
 ## Màu
 - `stage` phủ kín màn quay số. Trên trang Setup, `stage` chỉ dùng cho nút chính, số quà và tab đang mở.
+- Số đã loại là ô trống viền `line`, để không nhầm với ô vàng đã trao.
 - `gold` nghĩa là hành động chính trên sân khấu, hoặc số đã trao. Chữ trên `gold` luôn là `ink`.
 - `jade` nghĩa là người trao quà, không dùng cho việc khác.
 - Màu phẳng, không chuyển sắc, không quầng sáng.
@@ -31,6 +32,9 @@ Câu ngắn, động từ trước: "Quay số", "Đã trao quà", "Mời bất 
 
 ## Chuyển động
 Khi quay, con số trên vé đổi liên tục rồi chậm dần trong khoảng 4 giây, sau đó tung pháo giấy một lần. Khi máy bật Giảm chuyển động, hiện thẳng kết quả.
+
+## Âm thanh
+Âm thanh tạo bằng Web Audio trong `src/utils/sound.ts`, không có file kèm theo. Mỗi việc một tiếng: bắt đầu quay (sáo trượt), đang quay (mộc cầm và trống), trúng số (kèn, chũm chọe, vỗ tay), Đã trao quà (chuông), Hoàn tác (tiếng nảy). Nút "Âm thanh bật" tắt được tất cả ngay lập tức.
 
 ## Tiếp cận
 - Vòng focus dày 3px: `ticket` trên nền `stage`, `ink` trên nền sáng.

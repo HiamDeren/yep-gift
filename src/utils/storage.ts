@@ -82,6 +82,11 @@ export const logout = () => send('POST', '/api/logout');
 export const saveRemoteState = (state: GameState) => send('PUT', '/api/state', state);
 
 export const recordDrawRemote = (item: DrawHistoryItem, actualGiverName?: string) =>
-  send('POST', '/api/draw', { id: item.id, giftId: item.giftId, actualGiverName });
+  send('POST', '/api/draw', {
+    id: item.id,
+    giftId: item.giftId,
+    actualGiverName,
+    giverNumber: item.giverNumber,
+  });
 
 export const undoDrawRemote = (historyId: string) => send('POST', '/api/undo', { historyId });

@@ -122,17 +122,25 @@ export async function readState(sql: Sql): Promise<GameState> {
   };
 }
 
-/** Marks a gift as given. Returns false when it does not exist or was already drawn elsewhere. */
+/**
+ * Marks a gift as given. Returns false when it does not exist, was already drawn elsewhere, or
+ * left the draw. For a "free" gift, the giver's own number is stored with the turn, which takes
+ * that number out of the draw until the turn is undone (see src/utils/excluded.ts).
+ */
 export async function recordDraw(
   sql: Sql,
   historyId: string,
   giftId: string,
-  actualGiver: string | null
+  freeGiver: { name: string | null; number: number | null }
 ): Promise<boolean> {
   const rows = await sql`
     WITH g AS (
-      UPDATE gifts SET drawn = TRUE, drawn_at = NOW(), actual_giver_name = ${actualGiver}::text
+      UPDATE gifts SET drawn = TRUE, drawn_at = NOW(), actual_giver_name = ${freeGiver.name}::text
       WHERE id = ${giftId} AND NOT drawn
+        AND NOT EXISTS (
+          SELECT 1 FROM draw_history h
+          WHERE h.giver_type = 'free' AND h.giver_number = gifts.gift_number
+        )
       RETURNING *
     )
     INSERT INTO draw_history (id, gift_id, gift_number, recipient_id, recipient_name,
@@ -141,7 +149,9 @@ export async function recordDraw(
            CASE WHEN g.giver_type = 'assigned' THEN g.giver_name
                 WHEN g.actual_giver_name IS NOT NULL THEN 'Tự do (' || g.actual_giver_name || ')'
                 ELSE 'Tự do' END,
-           g.giver_number, g.drawn_at
+           CASE WHEN g.giver_type = 'assigned' THEN g.giver_number
+                ELSE ${freeGiver.number}::int END,
+           g.drawn_at
     FROM g JOIN users u ON u.id = g.recipient_id
     RETURNING id
   `;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GamePage } from './pages/GamePage';
 import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
+import type { FreeGiver } from './components/ResultTicket';
 import type { DbEngine, DrawHistoryItem, GameState, GiftEntry, User } from './types';
 import {
   type ApiResult,
@@ -76,7 +77,8 @@ export function App() {
     persist(next, () => saveRemoteState(next));
   };
 
-  const handleConfirmDraw = (gift: GiftEntry, recipient: User, actualGiver?: string) => {
+  const handleConfirmDraw = (gift: GiftEntry, recipient: User, freeGiver: FreeGiver) => {
+    const actualGiver = freeGiver.name || undefined;
     const now = new Date().toISOString();
     const historyItem: DrawHistoryItem = {
       id: `draw-${crypto.randomUUID()}`,
@@ -91,7 +93,7 @@ export function App() {
           : actualGiver
             ? `Tự do (${actualGiver})`
             : 'Tự do',
-      giverNumber: gift.giverNumber,
+      giverNumber: gift.giverType === 'assigned' ? gift.giverNumber : freeGiver.number,
       drawnAt: now,
     };
 

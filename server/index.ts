@@ -72,12 +72,18 @@ async function handleApi(request: Request, env: AuthEnv, pathname: string): Prom
         id?: string;
         giftId?: string;
         actualGiverName?: string;
+        giverNumber?: number | null;
       };
       if (!body.id || !body.giftId) return fail(400, 'Dữ liệu không hợp lệ.');
       const sql = connect(env.NEON_DATABASE_URL);
       await ensureSchema(sql);
-      const recorded = await recordDraw(sql, body.id, body.giftId, body.actualGiverName ?? null);
-      return recorded ? Response.json({ ok: true }) : fail(409, 'Số quà này đã được trao trước đó.');
+      const recorded = await recordDraw(sql, body.id, body.giftId, {
+        name: body.actualGiverName ?? null,
+        number: Number.isInteger(body.giverNumber) ? body.giverNumber! : null,
+      });
+      return recorded
+        ? Response.json({ ok: true })
+        : fail(409, 'Số quà này đã được trao hoặc đã bị loại trước đó.');
     }
 
     case 'POST /api/undo': {
