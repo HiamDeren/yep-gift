@@ -123,9 +123,8 @@ export async function readState(sql: Sql): Promise<GameState> {
 }
 
 /**
- * Marks a gift as given. Returns false when it does not exist, was already drawn elsewhere, or
- * left the draw. The giver's own number is stored with the turn, which takes that number out of
- * the draw until the turn is undone (see src/utils/excluded.ts).
+ * Marks a gift as given. Returns false when it does not exist or was already drawn elsewhere.
+ * The giver's own number is stored with the turn so the app can share turns out fairly.
  */
 export async function recordDraw(
   sql: Sql,
@@ -137,10 +136,6 @@ export async function recordDraw(
     WITH g AS (
       UPDATE gifts SET drawn = TRUE, drawn_at = NOW(), actual_giver_name = ${freeGiver.name}::text
       WHERE id = ${giftId} AND NOT drawn
-        AND NOT EXISTS (
-          SELECT 1 FROM draw_history h WHERE h.giver_number = gifts.gift_number
-             OR (gifts.giver_type = 'free' AND h.giver_number = ${freeGiver.number}::int)
-        )
       RETURNING *
     )
     INSERT INTO draw_history (id, gift_id, gift_number, recipient_id, recipient_name,

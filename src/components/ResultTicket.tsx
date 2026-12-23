@@ -1,11 +1,6 @@
 import { Shuffle } from 'lucide-react';
 import type { GiftEntry, User } from '../types';
-
-/** Who gives a "free" gift: picked at random among the numbers still in the draw. */
-export interface FreeGiver {
-  name: string;
-  number: number;
-}
+import type { FreeGiver } from '../utils/givers';
 
 export interface Turn {
   current: number;
@@ -28,7 +23,7 @@ export function ResultTicket({
   recipient: User;
   recipientTurn: Turn;
   giverTurn: Turn;
-  /** Null when nobody else is left in the draw. */
+  /** Null when nobody else has a number. */
   freeGiver: FreeGiver | null;
   /** The number flashing by while a giver is being picked. */
   rollingGiver: number | null;

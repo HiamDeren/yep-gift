@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GamePage } from './pages/GamePage';
 import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
-import type { FreeGiver } from './components/ResultTicket';
+import type { FreeGiver } from './utils/givers';
 import type { DbEngine, DrawHistoryItem, GameState, GiftEntry, User } from './types';
 import {
   type ApiResult,

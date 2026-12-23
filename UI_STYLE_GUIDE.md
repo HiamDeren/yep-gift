@@ -12,7 +12,6 @@ Màn chờ có vé và bảng số. Bấm **Quay số**, hoặc bấm thẳng m�
 
 ## Màu
 - `stage` phủ kín màn quay số. Trên trang Setup, `stage` chỉ dùng cho nút chính, số quà và tab đang mở.
-- Số đã loại là ô trống viền `line`, để không nhầm với ô vàng đã trao.
 - `gold` nghĩa là hành động chính trên sân khấu, hoặc số đã trao. Chữ trên `gold` luôn là `ink`.
 - `jade` nghĩa là người trao quà, không dùng cho việc khác.
 - Màu phẳng, không chuyển sắc, không quầng sáng.

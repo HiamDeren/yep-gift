@@ -3,9 +3,9 @@ import confetti from 'canvas-confetti';
 import { Settings, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { HistoryDialog } from '../components/HistoryDialog';
 import { NumberBoard } from '../components/NumberBoard';
-import { type FreeGiver, ResultTicket, type Turn } from '../components/ResultTicket';
+import { ResultTicket, type Turn } from '../components/ResultTicket';
 import type { GameState, GiftEntry, User } from '../types';
-import { excludedNumbers } from '../utils/excluded';
+import { type FreeGiver, giverCandidates } from '../utils/givers';
 import { soundFx } from '../utils/sound';
 
 interface GamePageProps {
@@ -62,14 +62,9 @@ export function GamePage({
   const [showHistory, setShowHistory] = useState(false);
   const spinTimer = useRef<number | undefined>(undefined);
 
-  const excluded = useMemo(() => excludedNumbers(state.history), [state.history]);
-  // Everything still in play or already given; excluded numbers count for neither.
-  const inPlay = useMemo(
-    () => state.gifts.filter((g) => g.drawn || !excluded.has(g.giftNumber)),
-    [state.gifts, excluded]
-  );
-  const remaining = useMemo(() => inPlay.filter((g) => !g.drawn), [inPlay]);
-  const total = inPlay.length;
+  // Every gift is one number, and a number only leaves the draw once that gift is given.
+  const remaining = useMemo(() => state.gifts.filter((g) => !g.drawn), [state.gifts]);
+  const total = state.gifts.length;
   const drawnCount = total - remaining.length;
   const recipient = selectedGift && state.users.find((u) => u.id === selectedGift.recipientId);
   const lastDraw = state.history[0];
@@ -79,18 +74,6 @@ export function GamePage({
   }, [soundEnabled]);
 
   useEffect(() => () => window.clearTimeout(spinTimer.current), []);
-
-  /** Everyone who can give this gift: still in the draw, and not the person receiving it. */
-  const giversFor = useCallback(
-    (gift: GiftEntry): FreeGiver[] =>
-      remaining.flatMap((g) => {
-        const owner = state.users.find((u) => u.id === g.recipientId);
-        return owner && owner.id !== gift.recipientId
-          ? [{ name: owner.name, number: g.giftNumber }]
-          : [];
-      }),
-    [remaining, state.users]
-  );
 
   const pickGiver = useCallback((candidates: FreeGiver[]) => {
     if (candidates.length === 0) return;
@@ -119,8 +102,8 @@ export function GamePage({
     window.scrollTo(0, 0);
     soundFx.win();
     celebrate();
-    if (gift.giverType === 'free') pickGiver(giversFor(gift));
-  }, [giversFor, pickGiver]);
+    if (gift.giverType === 'free') pickGiver(giverCandidates(state, gift));
+  }, [state, pickGiver]);
 
   const spin = useCallback(() => {
     if (isSpinning || selectedGift || remaining.length === 0) return;
@@ -180,7 +163,7 @@ export function GamePage({
 
   const otherGivers =
     selectedGift?.giverType === 'free'
-      ? giversFor(selectedGift).filter((g) => g.number !== freeGiver?.number)
+      ? giverCandidates(state, selectedGift, freeGiver?.userId)
       : [];
 
   const spinLabel = isSpinning
@@ -230,8 +213,8 @@ export function GamePage({
           <ResultTicket
             gift={selectedGift}
             recipient={recipient}
-            recipientTurn={turnOf(inPlay.filter((g) => g.recipientId === recipient.id))}
-            giverTurn={turnOf(inPlay.filter((g) => sameGiver(selectedGift, g)))}
+            recipientTurn={turnOf(state.gifts.filter((g) => g.recipientId === recipient.id))}
+            giverTurn={turnOf(state.gifts.filter((g) => sameGiver(selectedGift, g)))}
             freeGiver={freeGiver}
             rollingGiver={rollingGiver}
             onPickAgain={otherGivers.length > 0 ? () => pickGiver(otherGivers) : undefined}
@@ -279,7 +262,7 @@ export function GamePage({
                 </button>
               </div>
             </div>
-            <NumberBoard gifts={state.gifts} excluded={excluded} disabled={isSpinning} onOpen={reveal} />
+            <NumberBoard gifts={state.gifts} disabled={isSpinning} onOpen={reveal} />
           </main>
 
           <footer className="stage-foot">
