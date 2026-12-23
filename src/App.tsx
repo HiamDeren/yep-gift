@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cloud, CloudOff, Gift, Settings, Sparkles } from 'lucide-react';
+import { Database, Gift, PartyPopper, Settings } from 'lucide-react';
 import { GamePage } from './pages/GamePage';
 import { SetupPage } from './pages/SetupPage';
-import type { AdminUser, DrawHistoryItem, GameState, Participant } from './types';
-import { fetchRemoteState, loadLocalState, saveRemoteState } from './utils/storage';
+import type { DbEngine, DrawHistoryItem, GameState, GiftEntry, User } from './types';
+import {
+  fetchRemoteState,
+  loadLocalState,
+  recordDrawRemote,
+  saveRemoteState,
+  undoDrawRemote,
+} from './utils/storage';
 
 type Tab = 'game' | 'setup';
 
@@ -12,65 +18,66 @@ export function App() {
     window.location.hash === '#setup' ? 'setup' : 'game'
   );
   const [state, setState] = useState<GameState>(() => loadLocalState());
-  const [cloudEnabled, setCloudEnabled] = useState(false);
-  const [currentAdmin, setCurrentAdmin] = useState<AdminUser | null>(null);
+  const [dbEngine, setDbEngine] = useState<DbEngine>('local');
+  const [currentAdmin, setCurrentAdmin] = useState<User | null>(null);
 
   const syncFromServer = useCallback(async () => {
     const res = await fetchRemoteState();
     setState(res.state);
-    setCloudEnabled(res.cloudEnabled);
+    setDbEngine(res.dbEngine);
   }, []);
 
   useEffect(() => {
     syncFromServer();
   }, [syncFromServer]);
 
-  // Periodically sync on Game view so changes from Setup on another device appear live
   useEffect(() => {
-    if (tab !== 'game' || !cloudEnabled) return;
+    if (tab !== 'game' || dbEngine === 'local') return;
     const id = window.setInterval(syncFromServer, 6000);
     return () => window.clearInterval(id);
-  }, [tab, cloudEnabled, syncFromServer]);
+  }, [tab, dbEngine, syncFromServer]);
 
   useEffect(() => {
     window.location.hash = tab === 'setup' ? '#setup' : '';
   }, [tab]);
 
   const updateAndPersist = (next: GameState) => {
-    setState(next);
+    setState({ ...next, dbEngine });
     saveRemoteState(next);
   };
 
-  const handleConfirmDraw = (participant: Participant, actualGiver?: string) => {
+  const handleConfirmDraw = (gift: GiftEntry, recipient: User, actualGiver?: string) => {
     const now = new Date().toISOString();
     const historyItem: DrawHistoryItem = {
       id: `draw-${Date.now()}`,
-      participantId: participant.id,
-      participantName: participant.name,
-      participantUnit: participant.unit,
-      giftNumber: participant.giftNumber!,
-      giverType: participant.giverType,
+      giftId: gift.id,
+      giftNumber: gift.giftNumber,
+      recipientId: recipient.id,
+      recipientName: recipient.name,
+      giverType: gift.giverType,
       giverName:
-        participant.giverType === 'assigned'
-          ? participant.giverName
+        gift.giverType === 'assigned'
+          ? gift.giverName
           : actualGiver
             ? `Tự do (${actualGiver})`
             : 'Tự do',
-      giverNumber: participant.giverNumber,
+      giverNumber: gift.giverNumber,
       drawnAt: now,
     };
 
     const nextState: GameState = {
       ...state,
-      participants: state.participants.map((p) =>
-        p.id === participant.id
-          ? { ...p, drawn: true, drawnAt: now, actualGiver }
-          : p
+      gifts: state.gifts.map((g) =>
+        g.id === gift.id
+          ? { ...g, drawn: true, drawnAt: now, actualGiverName: actualGiver }
+          : g
       ),
       history: [historyItem, ...state.history],
       updatedAt: now,
+      dbEngine,
     };
-    updateAndPersist(nextState);
+    setState(nextState);
+    recordDrawRemote(nextState, historyItem, actualGiver);
   };
 
   const handleUndoHistory = (historyId: string) => {
@@ -78,62 +85,66 @@ export function App() {
     if (!target) return;
     const nextState: GameState = {
       ...state,
-      participants: state.participants.map((p) =>
-        p.id === target.participantId
-          ? { ...p, drawn: false, drawnAt: undefined, actualGiver: undefined }
-          : p
+      gifts: state.gifts.map((g) =>
+        g.id === target.giftId
+          ? { ...g, drawn: false, drawnAt: undefined, actualGiverName: undefined }
+          : g
       ),
       history: state.history.filter((h) => h.id !== historyId),
       updatedAt: new Date().toISOString(),
+      dbEngine,
     };
-    updateAndPersist(nextState);
+    setState(nextState);
+    undoDrawRemote(nextState, historyId, target.giftId);
   };
 
+  const engineLabel =
+    dbEngine === 'neon' ? 'Neon Postgres' : dbEngine === 'kv' ? 'Cloudflare KV' : 'Local Mode';
+
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black text-slate-100">
-      {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/80 backdrop-blur-xl">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-amber-100/70 via-[#FFFBF4] to-rose-50/50 text-stone-900">
+      {/* Bright Festive Header */}
+      <header className="sticky top-0 z-40 border-b border-amber-200/80 bg-white/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-rose-500 text-slate-950 shadow-lg shadow-amber-500/20">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-600 via-red-500 to-amber-500 text-white shadow-md shadow-rose-500/20">
               <Gift className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-extrabold tracking-tight text-white sm:text-lg">
-                  Year End Party 2026
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-lg font-extrabold tracking-tight text-stone-900 sm:text-xl">
+                  YEP Gift
                 </h1>
-                <Sparkles className="hidden h-4 w-4 text-amber-400 sm:inline" />
+                <PartyPopper className="h-4 w-4 text-rose-500" />
               </div>
-              <p className="text-xs text-slate-400">Vòng Quay Trao Quà May Mắn</p>
+              <p className="text-xs font-medium text-stone-500">
+                Year End Party 2026 · Trao Quà May Mắn
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
             <div
-              title={
-                cloudEnabled
-                  ? 'Đang đồng bộ Cloud (Cloudflare KV)'
-                  : 'Chế độ lưu cục bộ (LocalStorage)'
-              }
-              className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium sm:flex ${
-                cloudEnabled
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-slate-800 text-slate-400'
+              className={`hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold sm:flex ${
+                dbEngine === 'neon'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : dbEngine === 'kv'
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-stone-100 text-stone-600'
               }`}
             >
-              {cloudEnabled ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
-              <span>{cloudEnabled ? 'Cloud Sync' : 'Local Mode'}</span>
+              <Database className="h-3.5 w-3.5" />
+              <span>{engineLabel}</span>
             </div>
 
-            <nav className="inline-flex rounded-xl bg-slate-900 p-1 ring-1 ring-white/10">
+            <nav className="inline-flex rounded-2xl bg-amber-100/70 p-1 ring-1 ring-amber-200/80">
               <button
                 type="button"
                 onClick={() => setTab('game')}
-                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-bold transition ${
                   tab === 'game'
-                    ? 'bg-amber-500 text-slate-950 shadow'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
                 <Gift className="h-4 w-4" />
@@ -142,10 +153,10 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setTab('setup')}
-                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-bold transition ${
                   tab === 'setup'
-                    ? 'bg-amber-500 text-slate-950 shadow'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
                 <Settings className="h-4 w-4" />

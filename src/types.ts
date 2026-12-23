@@ -1,44 +1,48 @@
 export type GiverType = 'free' | 'assigned';
 
-export interface Participant {
+export type DbEngine = 'neon' | 'kv' | 'local';
+
+export interface User {
   id: string;
   rowNumber: number;
-  unit: string;
   name: string;
-  giftNumber: number | null;
+  isAdmin: boolean;
+  adminRole?: string;
+  adminPin?: string;
+}
+
+export interface GiftEntry {
+  id: string;
+  giftNumber: number;
+  recipientId: string;
   giverType: GiverType;
+  giverId?: string | null;
   giverName: string;
   giverNumber: number | null;
   note?: string;
   drawn: boolean;
   drawnAt?: string;
-  actualGiver?: string;
+  actualGiverName?: string;
 }
 
 export interface DrawHistoryItem {
   id: string;
-  participantId: string;
-  participantName: string;
-  participantUnit: string;
+  giftId: string;
   giftNumber: number;
+  recipientId: string;
+  recipientName: string;
   giverType: GiverType;
   giverName: string;
   giverNumber: number | null;
   drawnAt: string;
 }
 
-export interface AdminUser {
-  id: string;
-  name: string;
-  role: string;
-  pin: string;
-}
-
 export interface GameState {
   eventTitle: string;
-  participants: Participant[];
+  users: User[];
+  gifts: GiftEntry[];
   history: DrawHistoryItem[];
-  admins: AdminUser[];
   updatedAt: string;
   updatedBy?: string;
+  dbEngine?: DbEngine;
 }

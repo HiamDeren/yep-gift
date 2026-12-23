@@ -1,14 +1,14 @@
-import { DEFAULT_ADMINS, INITIAL_PARTICIPANTS } from '../data/participants';
-import type { GameState } from '../types';
+import { INITIAL_GIFTS, INITIAL_USERS } from '../data/seed';
+import type { DbEngine, DrawHistoryItem, GameState } from '../types';
 
-const STORAGE_KEY = 'yep_2026_lucky_gift_state_v1';
+const STORAGE_KEY = 'yep_gift_state_v2';
 
 export function createInitialState(): GameState {
   return {
-    eventTitle: 'Year End Party 2026 — Lucky Gift Exchange',
-    participants: INITIAL_PARTICIPANTS,
+    eventTitle: 'YEP Gift — Year End Party 2026',
+    users: INITIAL_USERS,
+    gifts: INITIAL_GIFTS,
     history: [],
-    admins: DEFAULT_ADMINS,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -18,11 +18,12 @@ export function loadLocalState(): GameState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as GameState;
-    if (!Array.isArray(parsed.participants)) return createInitialState();
+    if (!Array.isArray(parsed.users) || !Array.isArray(parsed.gifts)) {
+      return createInitialState();
+    }
     return {
       ...createInitialState(),
       ...parsed,
-      admins: parsed.admins?.length ? parsed.admins : DEFAULT_ADMINS,
     };
   } catch {
     return createInitialState();
@@ -37,18 +38,19 @@ export function saveLocalState(state: GameState): void {
   }
 }
 
-export async function fetchRemoteState(): Promise<{ state: GameState; cloudEnabled: boolean }> {
+export async function fetchRemoteState(): Promise<{ state: GameState; dbEngine: DbEngine }> {
   try {
     const res = await fetch('/api/state', { cache: 'no-store' });
     if (!res.ok) throw new Error('API unavailable');
-    const data = (await res.json()) as { state: GameState | null; cloudEnabled?: boolean };
-    if (data.state && Array.isArray(data.state.participants)) {
+    const data = (await res.json()) as { state: GameState | null; dbEngine?: DbEngine };
+    const engine: DbEngine = data.dbEngine ?? 'local';
+    if (data.state && Array.isArray(data.state.users) && Array.isArray(data.state.gifts)) {
       saveLocalState(data.state);
-      return { state: data.state, cloudEnabled: Boolean(data.cloudEnabled) };
+      return { state: { ...data.state, dbEngine: engine }, dbEngine: engine };
     }
-    return { state: loadLocalState(), cloudEnabled: Boolean(data.cloudEnabled) };
+    return { state: { ...loadLocalState(), dbEngine: engine }, dbEngine: engine };
   } catch {
-    return { state: loadLocalState(), cloudEnabled: false };
+    return { state: { ...loadLocalState(), dbEngine: 'local' }, dbEngine: 'local' };
   }
 }
 
@@ -64,4 +66,46 @@ export async function saveRemoteState(state: GameState): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function recordDrawRemote(
+  state: GameState,
+  item: DrawHistoryItem,
+  actualGiverName?: string
+): Promise<void> {
+  saveLocalState(state);
+  if (state.dbEngine === 'neon') {
+    try {
+      const res = await fetch('/api/draw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...item, actualGiverName }),
+      });
+      if (res.ok) return;
+    } catch {
+      // fall through
+    }
+  }
+  await saveRemoteState(state);
+}
+
+export async function undoDrawRemote(
+  state: GameState,
+  historyId: string,
+  giftId: string
+): Promise<void> {
+  saveLocalState(state);
+  if (state.dbEngine === 'neon') {
+    try {
+      const res = await fetch('/api/undo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ historyId, giftId }),
+      });
+      if (res.ok) return;
+    } catch {
+      // fall through
+    }
+  }
+  await saveRemoteState(state);
 }
