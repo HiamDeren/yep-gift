@@ -17,10 +17,10 @@ import {
 
 type Tab = 'game' | 'setup';
 
+const tabFromAddress = (): Tab => (window.location.hash === '#setup' ? 'setup' : 'game');
+
 export function App() {
-  const [tab, setTab] = useState<Tab>(() =>
-    window.location.hash === '#setup' ? 'setup' : 'game'
-  );
+  const [tab, setTab] = useState<Tab>(tabFromAddress);
   const [state, setState] = useState<GameState>(() => loadLocalState());
   // null until the server has answered once.
   const [dbEngine, setDbEngine] = useState<DbEngine | null>(null);
@@ -52,6 +52,13 @@ export function App() {
     window.location.hash = tab === 'setup' ? '#setup' : '';
     window.scrollTo(0, 0);
   }, [tab]);
+
+  // The browser's back button, or #setup typed into the address bar.
+  useEffect(() => {
+    const follow = () => setTab(tabFromAddress());
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, []);
 
   const persist = async (next: GameState, request: () => Promise<ApiResult>) => {
     setState(next);

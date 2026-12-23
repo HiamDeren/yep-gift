@@ -10,14 +10,42 @@ export const connect = (url: string): Sql => neon(url);
 
 const DEFAULT_TITLE = 'YEP Gift — Year End Party 2026';
 
+/** Raise this together with an upgrade step, or changes to the tables are never applied. */
+const DATA_VERSION = '2';
+/** Any number no other program uses on this database. */
+const SETUP_LOCK = 52026;
+const UNIQUE_VIOLATION = '23505';
+const UNDEFINED_TABLE = '42P01';
+
 // Kept per function instance, so only a cold start pays for the check.
 let schemaReady = false;
 
 export async function ensureSchema(sql: Sql): Promise<void> {
   if (schemaReady) return;
-  await runOnce(sql, SCHEMA_STATEMENTS.map((s) => sql.query(s)));
-  const seeded = await sql`SELECT 1 FROM app_meta WHERE key = 'config'`;
-  if (seeded.length === 0) {
+  // Usually everything is in place. Changing tables locks them, so never do it while people draw.
+  if ((await dataVersion(sql)) !== DATA_VERSION) {
+    await runOnce(sql, SCHEMA_STATEMENTS.map((s) => sql.query(s)));
+    await fillOrUpgrade(sql);
+  }
+  schemaReady = true;
+}
+
+/** Null when there is nothing yet; '1' for data saved before versions existed. */
+async function dataVersion(sql: Sql): Promise<string | null> {
+  try {
+    const [config] = await sql`
+      SELECT COALESCE(value->>'version', '1') AS version FROM app_meta WHERE key = 'config'
+    `;
+    return config?.version ?? null;
+  } catch (err) {
+    if ((err as { code?: string }).code === UNDEFINED_TABLE) return null;
+    throw err;
+  }
+}
+
+async function fillOrUpgrade(sql: Sql): Promise<void> {
+  const version = await dataVersion(sql);
+  if (version === null) {
     const initial = upgradeState({
       eventTitle: DEFAULT_TITLE,
       users: INITIAL_USERS,
@@ -25,17 +53,17 @@ export async function ensureSchema(sql: Sql): Promise<void> {
       history: [],
       updatedAt: '',
     });
-    await runOnce(sql, replaceStatements(sql, initial));
-  } else {
+    await runOnce(sql, [
+      sql`INSERT INTO app_meta (key, value) VALUES ('config', '{}'::jsonb)`,
+      ...replaceStatements(sql, initial),
+    ]);
+  } else if (version !== DATA_VERSION) {
     await upgradeToVersion2(sql);
   }
-  schemaReady = true;
 }
 
 /** Runs once per database, and keeps the old lists and turns under the key 'backup_v1'. */
 async function upgradeToVersion2(sql: Sql): Promise<void> {
-  const [config] = await sql`SELECT value->>'version' AS version FROM app_meta WHERE key = 'config'`;
-  if (config.version) return;
   const old = await readState(sql);
   await runOnce(sql, [
     sql`INSERT INTO app_meta (key, value) VALUES ('backup_v1', ${JSON.stringify(old)}::jsonb)`,
@@ -46,14 +74,14 @@ async function upgradeToVersion2(sql: Sql): Promise<void> {
 }
 
 /**
- * For set-up work: when two requests start it together, the second one waits, hits a key the
- * first one inserted and changes nothing.
+ * For set-up work: when several requests start it together, the lock makes them take turns. The
+ * later ones then hit a key the first one inserted and change nothing.
  */
 async function runOnce(sql: Sql, statements: NeonQueryPromise<false, false>[]) {
   try {
-    await sql.transaction(statements);
+    await sql.transaction([sql`SELECT pg_advisory_xact_lock(${SETUP_LOCK})`, ...statements]);
   } catch (err) {
-    if ((err as { code?: string }).code !== '23505') throw err;
+    if ((err as { code?: string }).code !== UNIQUE_VIOLATION) throw err;
   }
 }
 
