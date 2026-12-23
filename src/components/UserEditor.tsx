@@ -12,8 +12,7 @@ export function UserEditor({
   user: User;
   isNew: boolean;
   onSave: (user: User) => void;
-  /** Omitted for the signed-in organizer, who cannot remove themselves. */
-  onDelete?: () => void;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const [form, setForm] = useState(user);

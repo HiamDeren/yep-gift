@@ -202,14 +202,8 @@ export function planImport(
     }
   }
 
-  // Organizers stay in both modes, otherwise nobody could be picked on the sign-in form.
-  const keptUsers = state.users.filter(
-    (u) => !fileUsers.has(u.id) && (mode === 'merge' || u.isAdmin)
-  );
-  const users = [
-    ...fileUsers.values(),
-    ...keptUsers.map((u) => (mode === 'replace' ? { ...u, rowNumber: ++rowNumber } : u)),
-  ];
+  const keptUsers = mode === 'merge' ? state.users.filter((u) => !fileUsers.has(u.id)) : [];
+  const users = [...fileUsers.values(), ...keptUsers];
   const userIds = new Set(users.map((u) => u.id));
 
   const keptGifts = mode === 'merge' ? state.gifts.filter((g) => !fileGifts.has(g.giftNumber)) : [];

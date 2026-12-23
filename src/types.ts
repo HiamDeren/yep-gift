@@ -42,6 +42,5 @@ export interface GameState {
   gifts: GiftEntry[];
   history: DrawHistoryItem[];
   updatedAt: string;
-  updatedBy?: string;
   dbEngine?: DbEngine;
 }

@@ -11,7 +11,6 @@ import { createInitialState } from '../utils/storage';
 interface SetupPageProps {
   state: GameState;
   warning: string | null;
-  currentAdmin: User;
   onUpdateState: (next: GameState) => void;
   onNotice: (message: string) => void;
   onBackToStage: () => void;
@@ -80,7 +79,6 @@ function FilterChips<T extends string>({
 export function SetupPage({
   state,
   warning,
-  currentAdmin,
   onUpdateState,
   onNotice,
   onBackToStage,
@@ -150,7 +148,6 @@ export function SetupPage({
       ...state,
       ...changes,
       updatedAt: new Date().toISOString(),
-      updatedBy: currentAdmin.name,
     });
   };
 
@@ -310,9 +307,7 @@ export function SetupPage({
       },
     });
 
-  const lastUpdate = `Sửa lần cuối ${new Date(state.updatedAt).toLocaleString('vi-VN')}${
-    state.updatedBy ? `, ${state.updatedBy}` : ''
-  }`;
+  const lastUpdate = `Sửa lần cuối ${new Date(state.updatedAt).toLocaleString('vi-VN')}`;
 
   return (
     <div className="min-h-dvh">
@@ -550,9 +545,7 @@ export function SetupPage({
             user={editing.item}
             isNew={editing.isNew}
             onSave={saveUser}
-            onDelete={
-              editing.item.id === currentAdmin.id ? undefined : () => deleteUser(editing.item)
-            }
+            onDelete={() => deleteUser(editing.item)}
             onClose={closeEditor}
           />
         )}

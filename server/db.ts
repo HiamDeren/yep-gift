@@ -36,7 +36,7 @@ export async function replaceState(sql: Sql, next: GameState): Promise<void> {
   const users = JSON.stringify(next.users);
   const gifts = JSON.stringify(next.gifts);
   const history = JSON.stringify(next.history ?? []);
-  const config = JSON.stringify({ eventTitle: next.eventTitle, updatedBy: next.updatedBy });
+  const config = JSON.stringify({ eventTitle: next.eventTitle });
 
   await sql.transaction([
     sql`DELETE FROM draw_history`,
@@ -103,7 +103,7 @@ export async function readState(sql: Sql): Promise<GameState> {
   );
 
   const config = meta[0] as
-    | { value: { eventTitle?: string; updatedBy?: string }; updated_at: string }
+    | { value: { eventTitle?: string }; updated_at: string }
     | undefined;
 
   // The app models missing optional fields as undefined, not null.
@@ -118,7 +118,6 @@ export async function readState(sql: Sql): Promise<GameState> {
     gifts: gifts.map((g) => dropNulls<GiftEntry>(g, ['note', 'drawnAt', 'actualGiverName'])),
     history: history as DrawHistoryItem[],
     updatedAt: config?.updated_at ?? new Date().toISOString(),
-    updatedBy: config?.value.updatedBy,
     dbEngine: 'neon',
   };
 }

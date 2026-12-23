@@ -24,7 +24,7 @@ export function App() {
   // null until the server has answered once.
   const [dbEngine, setDbEngine] = useState<DbEngine | null>(null);
   const [isOffline, setIsOffline] = useState(false);
-  const [currentAdmin, setCurrentAdmin] = useState<User | null>(null);
+  const [isSignedIn, setIsSignedIn] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Lets a poll notice that a change was made while it was in flight, so its older
@@ -63,7 +63,7 @@ export function App() {
     writes.current.pending--;
     if (result.ok) return;
 
-    if (result.status === 401) setCurrentAdmin(null);
+    if (result.status === 401) setIsSignedIn(false);
     setNotice(
       `Chưa lưu được. ${result.error}${
         result.status === 401 ? '' : ' Kiểm tra lại rồi làm lại thao tác vừa rồi.'
@@ -138,25 +138,20 @@ export function App() {
           onUndoHistory={handleUndoHistory}
           onOpenSetup={() => setTab('setup')}
         />
-      ) : currentAdmin ? (
+      ) : isSignedIn ? (
         <SetupPage
           state={state}
           warning={warning}
-          currentAdmin={currentAdmin}
           onUpdateState={updateAndPersist}
           onNotice={setNotice}
           onBackToStage={() => setTab('game')}
           onLogout={() => {
-            setCurrentAdmin(null);
+            setIsSignedIn(false);
             logout();
           }}
         />
       ) : (
-        <LoginPage
-          admins={state.users.filter((u) => u.isAdmin)}
-          onLogin={setCurrentAdmin}
-          onBackToStage={() => setTab('game')}
-        />
+        <LoginPage onLogin={() => setIsSignedIn(true)} onBackToStage={() => setTab('game')} />
       )}
 
       {notice && (

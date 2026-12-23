@@ -124,7 +124,7 @@ export function ImportPeopleDialog({
           <p className="mt-3 text-sm text-ink-muted">
             {mode === 'merge'
               ? 'Người và số quà không có trong file được giữ nguyên.'
-              : 'Người và số quà không có trong file bị xóa. Ban Tổ Chức được giữ lại.'}{' '}
+              : 'Người và số quà không có trong file bị xóa.'}{' '}
             Số quà đã có thì giữ nguyên người trao.
           </p>
         </>
