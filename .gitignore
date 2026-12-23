@@ -23,6 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 
-# Local Worker secrets and state
+# Local secrets and platform state
+.env*
 .dev.vars*
+.vercel
 .wrangler

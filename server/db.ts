@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
-import schema from '../db/schema.sql';
-import { INITIAL_GIFTS, INITIAL_USERS } from '../src/data/seed';
-import type { DrawHistoryItem, GameState, GiftEntry, User } from '../src/types';
+import { INITIAL_GIFTS, INITIAL_USERS } from '../src/data/seed.js';
+import type { DrawHistoryItem, GameState, GiftEntry, User } from '../src/types.js';
+import { SCHEMA_STATEMENTS } from './schema.js';
 
 export type Sql = ReturnType<typeof neon<false, false>>;
 
@@ -9,14 +9,7 @@ export const connect = (url: string): Sql => neon(url);
 
 const DEFAULT_TITLE = 'YEP Gift — Year End Party 2026';
 
-const SCHEMA_STATEMENTS = schema
-  .replace(/^--.*$/gm, '')
-  .split(';')
-  .map((s) => s.trim())
-  .filter(Boolean);
-
-// Per-isolate flag. A shared promise would be simpler, but Workers forbids awaiting
-// I/O that belongs to another request.
+// Kept per function instance, so only a cold start pays for the check.
 let schemaReady = false;
 
 export async function ensureSchema(sql: Sql): Promise<void> {
@@ -37,7 +30,7 @@ export async function ensureSchema(sql: Sql): Promise<void> {
 
 /**
  * Replaces everything in one transaction with one bulk insert per table: a failure leaves the
- * old data untouched, and the whole save is a single subrequest (Workers Free allows 50).
+ * old data untouched, and the whole save is a single round trip.
  */
 export async function replaceState(sql: Sql, next: GameState): Promise<void> {
   const users = JSON.stringify(next.users);
@@ -162,4 +155,20 @@ export async function undoDraw(sql: Sql, historyId: string): Promise<void> {
     UPDATE gifts SET drawn = FALSE, drawn_at = NULL, actual_giver_name = NULL
     FROM h WHERE gifts.id = h.gift_id
   `;
+}
+
+const LOGIN_LIMIT = 10;
+
+/** Counts a sign-in attempt. Returns false after 10 attempts from one address within a minute. */
+export async function allowLogin(sql: Sql, ip: string): Promise<boolean> {
+  const [row] = await sql`
+    INSERT INTO login_attempts AS a (ip, attempts, window_start) VALUES (${ip}, 1, NOW())
+    ON CONFLICT (ip) DO UPDATE SET
+      attempts = CASE WHEN a.window_start < NOW() - INTERVAL '1 minute' THEN 1
+                      ELSE a.attempts + 1 END,
+      window_start = CASE WHEN a.window_start < NOW() - INTERVAL '1 minute' THEN NOW()
+                          ELSE a.window_start END
+    RETURNING attempts
+  `;
+  return Number(row.attempts) <= LOGIN_LIMIT;
 }

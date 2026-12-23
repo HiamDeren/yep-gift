@@ -1,6 +1,6 @@
 # YEP Gift — Year End Party 2026
 
-Ứng dụng web tổ chức trò chơi bốc thăm & trao quà Year End Party (**YEP Gift**), giao diện vé lô tô (xem [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md)), sử dụng **Cloudflare Workers** + **Neon Serverless Postgres**.
+Ứng dụng web tổ chức trò chơi bốc thăm & trao quà Year End Party (**YEP Gift**), giao diện vé lô tô (xem [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md)), sử dụng **Vercel** + **Neon Serverless Postgres**.
 
 ## Tính năng chính
 - **Trang Quay Số (`/`)**:
@@ -12,23 +12,25 @@
     - 1 người tặng có thể chuẩn bị nhiều phần quà và được mời lên tặng nhiều lần (không bị loại sau 1 lần tặng).
     - 1 người nhận có thể sở hữu nhiều số quà và nhận nhiều phần quà; quay trúng số nào chỉ loại đúng số đó.
 - **Trang Setup & Số (`/#setup`)**:
-  - Chỉ vào được khi nhập đúng mật khẩu Setup. Mật khẩu do Worker kiểm tra (Secret `SETUP_PIN`), không nằm trong code hay dữ liệu gửi xuống trình duyệt. Phiên đăng nhập kéo dài 12 giờ.
+  - Chỉ vào được khi nhập đúng mật khẩu Setup. Mật khẩu do máy chủ kiểm tra (biến `SETUP_PIN`), không nằm trong code hay dữ liệu gửi xuống trình duyệt. Phiên đăng nhập kéo dài 12 giờ.
   - Quản lý tách biệt **Số Quà** và **Danh sách Người chơi** (không hiển thị bộ phận; người không có số quà tự động không tham gia).
   - Reset lượt quay, khôi phục dữ liệu PDF gốc, Export/Import JSON.
 
 ## Neon Postgres và mật khẩu Setup
-Worker cần 2 Secret (**Cloudflare Dashboard → Workers & Pages → `yep-gift` → Settings → Variables and Secrets**):
+Project Vercel `yep-gift` cần 2 biến môi trường (**Settings → Environment Variables**):
 
-| Secret | Giá trị |
+| Biến | Giá trị |
 | --- | --- |
 | `NEON_DATABASE_URL` | Connection string của project Neon `yep-gift` |
-| `SETUP_PIN` | Mật khẩu vào trang Setup. Đổi giá trị này là đổi mật khẩu và đăng xuất mọi phiên cũ |
+| `SETUP_PIN` | Mật khẩu vào trang Setup. Đổi giá trị này rồi deploy lại là đổi mật khẩu và đăng xuất mọi phiên cũ |
 
-Repo này public, **không commit hai giá trị trên**. Lần mở web đầu tiên Worker tự tạo bảng ([schema.sql](db/schema.sql)) và nạp dữ liệu gốc.
+Repo này public, **không commit hai giá trị trên**. Lần mở web đầu tiên máy chủ tự tạo bảng ([schema.ts](server/schema.ts)) và nạp dữ liệu gốc.
 
 ## Chạy và deploy
+API nằm ở `api/` và `server/`, chạy tại Singapore (`sin1`), cùng vùng với Neon.
+
 ```bash
 npm install
-npm run deploy      # build + wrangler deploy
-npm run dev:worker  # chạy thử cả API, cần file .dev.vars chứa 2 secret trên
+npm run dev      # chỉ giao diện, dữ liệu lưu trên máy
+npx vercel dev   # chạy cả API, cần 2 biến trên trong .env.local
 ```
