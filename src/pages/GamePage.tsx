@@ -14,7 +14,7 @@ import {
   receivedCounts,
 } from '../utils/draw';
 import { soundFx } from '../utils/sound';
-import { planSpin, SPIN_TIME } from '../utils/spin';
+import { randomPath, SPIN_TIME, spinPosition } from '../utils/spin';
 
 interface GamePageProps {
   state: GameState;
@@ -127,23 +127,23 @@ export function GamePage({
 
     setIsSpinning(true);
     soundFx.start();
-    const path = planSpin(round.people, winner);
+    const path = randomPath(round.people, winner);
     const cellAt = (step: number) =>
-      boardRef.current?.querySelector<HTMLElement>(`[data-user="${path.personAt(step).id}"]`);
-    let lit = -1;
-    const firstBeat = Math.round(path.reelAt(0));
-    let beat = firstBeat;
+      boardRef.current?.querySelector<HTMLElement>(`[data-user="${path[step - 1]?.id}"]`);
+    const labelAt = (step: number) => (step === 0 ? '?' : String(path[step - 1]?.rowNumber ?? ''));
+    let lit = 0;
     let startedAt: number | null = null;
 
     // Written straight to the page: rendering the whole board on every frame would stutter.
     const frame = (now: number) => {
       startedAt ??= now;
       const time = Math.min(now - startedAt, SPIN_TIME);
+      const position = spinPosition(time);
 
-      const step = Math.round(path.boardAt(time));
-      for (; lit < step; lit++) {
-        // A few squares can pass in one frame; each still leaves its trail.
-        if (lit >= 0) {
+      const step = Math.round(position);
+      if (step > lit) {
+        // A slow frame can skip squares; each still leaves its trail.
+        for (; lit < step; lit++) {
           const passed = cellAt(lit);
           passed?.removeAttribute('data-lit');
           passed?.animate([{ backgroundColor: 'var(--color-gold)' }, {}], {
@@ -151,19 +151,18 @@ export function GamePage({
             easing: 'ease-out',
           });
         }
+        const cell = cellAt(lit);
+        // Its own trail from a moment ago would cover the light.
+        cell?.getAnimations().forEach((a) => a.cancel());
+        cell?.setAttribute('data-lit', '');
+        soundFx.tick(lit, lit / path.length);
       }
-      cellAt(lit)?.setAttribute('data-lit', '');
 
-      const place = path.reelAt(time);
-      const from = Math.floor(place);
+      const from = Math.floor(position);
       Array.from(reelRef.current?.children ?? []).forEach((slot, i) => {
-        slot.textContent = from + i > path.reelEnd ? '' : path.reelLabel(from + i);
-        (slot as HTMLElement).style.transform = `translateY(${(from + i - place) * 100}%)`;
+        slot.textContent = labelAt(from + i);
+        (slot as HTMLElement).style.transform = `translateY(${(from + i - position) * 100}%)`;
       });
-      if (Math.round(place) > beat) {
-        beat = Math.round(place);
-        soundFx.tick(beat, (beat - firstBeat) / (path.reelEnd - firstBeat));
-      }
 
       if (time < SPIN_TIME) {
         spinFrame.current = window.requestAnimationFrame(frame);

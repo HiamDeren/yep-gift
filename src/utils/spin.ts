@@ -1,54 +1,39 @@
 import type { User } from '../types';
 
 /*
- * The motion of one spin. The winner is already picked; this only works out how the light on the
- * board and the big rolling number get there, both slowing down to stop on the winner together.
+ * The motion of one spin. The winner is already picked; this only works out which numbers flash by
+ * on the way there. The light on the board and the big rolling number share it, so they always
+ * show the same person.
  */
 
-/** Milliseconds until the light stops. */
-export const SPIN_TIME = 3400;
-/** Faster than this, in numbers per millisecond, the big number is only a flicker. */
-const REEL_SPEED = 12 / 1000;
+/** Numbers per millisecond before slowing down. Any faster and the big number only flickers. */
+const TOP_SPEED = 14 / 1000;
+/** Numbers shown in one spin, the last being the winner, and how many of them slow down. */
+const STEPS = 30;
+const SLOW_STEPS = 9;
 
-export interface SpinPath {
-  /** Whose square is lit at this step. */
-  personAt: (step: number) => User;
-  /** Steps the light has made on the board. */
-  boardAt: (time: number) => number;
-  /** Place of the big number's reel: 4.5 is halfway between its numbers 4 and 5. */
-  reelAt: (time: number) => number;
-  /** The number on the reel at a whole place. */
-  reelLabel: (place: number) => string;
-  /** Place where the reel stops. */
-  reelEnd: number;
+const CRUISE_TIME = (STEPS - SLOW_STEPS) / TOP_SPEED;
+const SLOW_TIME = (3 * SLOW_STEPS) / TOP_SPEED;
+/** Milliseconds until the spin stops. */
+export const SPIN_TIME = CRUISE_TIME + SLOW_TIME;
+
+/** A number seen in the last few steps does not come back, when enough people are left. */
+const NO_REPEAT = 12;
+
+/** The people shown at steps 1, 2, 3… in random order, ending on the winner. */
+export function randomPath(people: User[], winner: User): User[] {
+  const path = [winner];
+  while (path.length < STEPS) {
+    const recent = path.slice(0, Math.min(NO_REPEAT, people.length - 1));
+    const options = people.filter((u) => !recent.includes(u));
+    path.unshift(options[Math.floor(Math.random() * options.length)]);
+  }
+  return path;
 }
 
-export function planSpin(people: User[], winner: User): SpinPath {
-  const order = [...people].sort((a, b) => a.rowNumber - b.rowNumber);
-  const end = order.findIndex((u) => u.id === winner.id);
-  // Fewer steps when few people are left, so that the same squares do not flash.
-  const steps = Math.min(40, Math.max(12, order.length * 3)) + Math.floor(Math.random() * 9);
-
-  const personAt = (step: number) => {
-    const i = (end - steps + step) % order.length;
-    return order[i < 0 ? i + order.length : i];
-  };
-  const boardAt = (time: number) => steps * (1 - (1 - time / SPIN_TIME) ** 3);
-
-  // The reel rolls at its top speed until the light has slowed down to it, then they move as one.
-  const joinTime = Math.max(
-    0,
-    SPIN_TIME * (1 - Math.sqrt((REEL_SPEED * SPIN_TIME) / (3 * steps)))
-  );
-  const joinPlace = boardAt(joinTime);
-  const reelAt = (time: number) =>
-    time >= joinTime ? boardAt(time) : joinPlace - REEL_SPEED * (joinTime - time);
-  const reelLabel = (place: number) => {
-    const time = joinTime - (joinPlace - place) / REEL_SPEED;
-    if (time <= 0) return '?';
-    const step = place >= joinPlace ? place : Math.round(boardAt(time));
-    return String(personAt(step).rowNumber);
-  };
-
-  return { personAt, boardAt, reelAt, reelLabel, reelEnd: steps };
+/** Steps made so far; 4.5 is halfway between the fourth and the fifth number. */
+export function spinPosition(time: number): number {
+  if (time <= CRUISE_TIME) return time * TOP_SPEED;
+  const left = Math.max(0, 1 - (time - CRUISE_TIME) / SLOW_TIME);
+  return STEPS - SLOW_STEPS * left ** 3;
 }
