@@ -14,6 +14,7 @@ import {
   receivedCounts,
 } from '../utils/draw';
 import { soundFx } from '../utils/sound';
+import { planSpin, SPIN_TIME } from '../utils/spin';
 
 interface GamePageProps {
   state: GameState;
@@ -23,7 +24,8 @@ interface GamePageProps {
   onOpenSetup: () => void;
 }
 
-const SPIN_STEPS = 28;
+/** How long the winning square stays lit before the result opens. */
+const HOLD_TIME = 380;
 const GIVER_STEPS = 14;
 
 const prefersReducedMotion = () =>
@@ -51,12 +53,14 @@ export function GamePage({
 }: GamePageProps) {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isSpinning, setIsSpinning] = useState(false);
-  const [rollingNumber, setRollingNumber] = useState<number | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [freeGiver, setFreeGiver] = useState<FreeGiver | null>(null);
   const [rollingGiver, setRollingGiver] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const spinTimer = useRef<number | undefined>(undefined);
+  const spinFrame = useRef(0);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const reelRef = useRef<HTMLDivElement>(null);
 
   const round = useMemo(() => currentRound(state), [state]);
   const received = useMemo(() => receivedCounts(state), [state]);
@@ -70,7 +74,13 @@ export function GamePage({
     soundFx.setEnabled(soundEnabled);
   }, [soundEnabled]);
 
-  useEffect(() => () => window.clearTimeout(spinTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(spinTimer.current);
+      window.cancelAnimationFrame(spinFrame.current);
+    },
+    []
+  );
 
   const pickGiver = useCallback((candidates: FreeGiver[]) => {
     if (candidates.length === 0) return;
@@ -95,7 +105,6 @@ export function GamePage({
   const reveal = useCallback((recipient: User) => {
     const gift = pickGift(state, recipient);
     setIsSpinning(false);
-    setRollingNumber(null);
     if (!gift) return;
     setSelected({ recipient, gift });
     window.scrollTo(0, 0);
@@ -115,18 +124,56 @@ export function GamePage({
 
     setIsSpinning(true);
     soundFx.start();
-    let step = 0;
-    const tick = () => {
-      step++;
-      const progress = step / SPIN_STEPS;
-      setRollingNumber(round.people[Math.floor(Math.random() * round.people.length)].rowNumber);
-      soundFx.tick(step, progress);
-      spinTimer.current = window.setTimeout(
-        step < SPIN_STEPS ? tick : () => reveal(winner),
-        45 + progress ** 2.4 * 230
-      );
+    const path = planSpin(round.people, winner);
+    const cellAt = (step: number) =>
+      boardRef.current?.querySelector<HTMLElement>(`[data-user="${path.personAt(step).id}"]`);
+    let lit = -1;
+    const firstBeat = Math.round(path.reelAt(0));
+    let beat = firstBeat;
+    let startedAt: number | null = null;
+
+    // Written straight to the page: rendering the whole board on every frame would stutter.
+    const frame = (now: number) => {
+      startedAt ??= now;
+      const time = Math.min(now - startedAt, SPIN_TIME);
+
+      const step = Math.round(path.boardAt(time));
+      for (; lit < step; lit++) {
+        // A few squares can pass in one frame; each still leaves its trail.
+        if (lit >= 0) {
+          const passed = cellAt(lit);
+          passed?.removeAttribute('data-lit');
+          passed?.animate([{ backgroundColor: 'var(--color-gold)' }, {}], {
+            duration: 650,
+            easing: 'ease-out',
+          });
+        }
+      }
+      cellAt(lit)?.setAttribute('data-lit', '');
+
+      const place = path.reelAt(time);
+      const from = Math.floor(place);
+      Array.from(reelRef.current?.children ?? []).forEach((slot, i) => {
+        slot.textContent = from + i > path.reelEnd ? '' : path.reelLabel(from + i);
+        (slot as HTMLElement).style.transform = `translateY(${(from + i - place) * 100}%)`;
+      });
+      if (Math.round(place) > beat) {
+        beat = Math.round(place);
+        soundFx.tick(beat, (beat - firstBeat) / (path.reelEnd - firstBeat));
+      }
+
+      if (time < SPIN_TIME) {
+        spinFrame.current = window.requestAnimationFrame(frame);
+        return;
+      }
+      const winnerCell = cellAt(lit);
+      winnerCell?.setAttribute('data-lit', 'winner');
+      spinTimer.current = window.setTimeout(() => {
+        winnerCell?.removeAttribute('data-lit');
+        reveal(winner);
+      }, HOLD_TIME);
     };
-    tick();
+    spinFrame.current = window.requestAnimationFrame(frame);
   }, [isSpinning, selected, round, reveal]);
 
   // Space bar spins, so a presenter remote or keyboard works without aiming the mouse.
@@ -256,7 +303,16 @@ export function GamePage({
           <main className="ready-main">
             <div className="ready-left">
               <section className="ticket ready-ticket">
-                <div className="big-number">{rollingNumber ?? '?'}</div>
+                <div className="big-number">
+                  {isSpinning ? (
+                    <div className="reel" ref={reelRef} aria-hidden="true">
+                      <span>?</span>
+                      <span />
+                    </div>
+                  ) : (
+                    '?'
+                  )}
+                </div>
                 <p className="foot notch">
                   {round.people.length > 0
                     ? `Đợt ${round.number}: còn ${round.people.length} người, ${giftsLeft} phần quà`
@@ -277,6 +333,7 @@ export function GamePage({
               </div>
             </div>
             <NumberBoard
+              boardRef={boardRef}
               users={state.users}
               open={open}
               received={received}

@@ -30,7 +30,7 @@ Câu ngắn, động từ trước: "Quay số", "Đã trao quà", "Mời bất 
 - Bo góc: `radius-lg` cho vé và khung, `radius-md` cho nút và ô nhập, `radius-sm` cho ô số và nhãn.
 
 ## Chuyển động
-Khi quay, con số trên vé đổi liên tục rồi chậm dần trong khoảng 4 giây, sau đó tung pháo giấy một lần. Khi máy bật Giảm chuyển động, hiện thẳng kết quả.
+Khi quay, con số trên vé cuộn như máy quay số, cùng lúc một ô sáng đỏ chạy trên bảng và để lại vệt vàng. Cả hai chậm dần, dừng ở cùng một số sau khoảng 4 giây, rồi tung pháo giấy một lần. Đường chạy nằm trong `src/utils/spin.ts`. Khi máy bật Giảm chuyển động, hiện thẳng kết quả.
 
 ## Âm thanh
 Âm thanh tạo bằng Web Audio trong `src/utils/sound.ts`, không có file kèm theo. Mỗi việc một tiếng: bắt đầu quay (sáo trượt), đang quay (mộc cầm và trống), trúng số (kèn, chũm chọe, vỗ tay), Đã trao quà (chuông), Hoàn tác (tiếng nảy). Nút "Âm thanh bật" tắt được tất cả ngay lập tức.

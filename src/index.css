@@ -299,6 +299,20 @@
     border-bottom: 4px dashed var(--color-line);
     font-size: min(18vw, 36dvh);
   }
+  /* Two numbers rolling through a window; the edges fade so they do not pop in. */
+  .reel {
+    position: relative;
+    place-self: stretch;
+    overflow: hidden;
+    mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent);
+  }
+  .reel > span {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    will-change: transform;
+  }
   .ready-ticket .foot {
     position: relative;
     padding: 18px 24px;
@@ -356,6 +370,23 @@
     border: 1.5px solid var(--color-ink);
     border-radius: 50%;
     background: var(--color-ticket);
+  }
+
+  /* The light running over the board during a spin. */
+  .cell[data-lit] {
+    z-index: 1;
+    background: var(--color-stage);
+    color: var(--color-ticket);
+    transform: scale(1.14);
+  }
+  .cell[data-lit='winner'] {
+    animation: land 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  @keyframes land {
+    to {
+      box-shadow: 0 0 0 5px var(--color-gold);
+      transform: scale(1.45);
+    }
   }
 
   /* No gift left that this person can receive. */
