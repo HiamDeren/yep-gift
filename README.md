@@ -11,6 +11,7 @@
     3. Mỗi đợt chỉ quay trong những người đang nhận ít quà nhất: đợt 1 ai cũng nhận phần đầu, còn dư thì đợt 2 mới nhận phần thứ hai.
     4. Lên trao không ảnh hưởng lượt nhận.
   - **Người trao**: quà có ghi người trao thì mời đúng người đó. Quà tự do thì app chọn ngẫu nhiên, ưu tiên người chưa lên trao; người được chọn vắng mặt thì bấm "Chọn người khác".
+  - **Đặt lại tất cả**: nút ở góc dưới đưa mọi quà về Chưa trao, giữ nguyên danh sách và cặp. Phải nhập mật khẩu Setup, và một bản sao lưu được tải về máy.
 - **Trang Setup (`/#setup`)**:
   - Chỉ vào được khi nhập đúng mật khẩu Setup. Mật khẩu do máy chủ kiểm tra (biến `SETUP_PIN`), không nằm trong code hay dữ liệu gửi xuống trình duyệt. Phiên đăng nhập kéo dài 12 giờ.
   - Quản lý **Quà** (người trao, người nhận ghi sẵn hoặc ngẫu nhiên) và **Người chơi**. Ai có trong danh sách đều được quay, nên người không tham gia thì xóa khỏi danh sách. Setup báo thiếu hay dư bao nhiêu phần quà.

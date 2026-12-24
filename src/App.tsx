@@ -6,13 +6,16 @@ import { type FreeGiver, receivedCounts } from './utils/draw';
 import type { DbEngine, DrawHistoryItem, GameState, GiftEntry, User } from './types';
 import {
   type ApiResult,
+  downloadBackup,
   fetchRemoteState,
   loadLocalState,
   logout,
   recordDrawRemote,
+  resetDrawsRemote,
   saveLocalState,
   saveRemoteState,
   undoDrawRemote,
+  withoutDraws,
 } from './utils/storage';
 
 type Tab = 'game' | 'setup';
@@ -135,6 +138,21 @@ export function App() {
     persist(nextState, () => undoDrawRemote(historyId));
   };
 
+  /** Unlike a draw, the screen only changes once the server has agreed. */
+  const handleReset = async (password: string): Promise<ApiResult> => {
+    writes.current.count++;
+    writes.current.pending++;
+    const result = await resetDrawsRemote(password);
+    writes.current.pending--;
+    if (result.ok) {
+      downloadBackup(state);
+      const next = withoutDraws(state);
+      setState(next);
+      saveLocalState(next);
+    }
+    return result;
+  };
+
   const warning = isOffline
     ? 'Mất kết nối. Lượt trao lúc này có thể chưa được lưu.'
     : dbEngine === 'local'
@@ -150,6 +168,7 @@ export function App() {
           warning={warning}
           onConfirmDraw={handleConfirmDraw}
           onUndoHistory={handleUndoHistory}
+          onReset={handleReset}
           onOpenSetup={() => setTab('setup')}
         />
       ) : isSignedIn ? (

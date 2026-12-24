@@ -233,6 +233,17 @@ export async function undoDraw(sql: Sql, historyId: string): Promise<void> {
   `;
 }
 
+/**
+ * Every gift back to not given; people, gifts and pairs stay. One statement, so a draw saved on
+ * another screen at the same moment is either cleared whole or kept whole.
+ */
+export async function resetDraws(sql: Sql): Promise<void> {
+  await sql`
+    WITH h AS (DELETE FROM draw_history)
+    UPDATE gifts SET drawn = FALSE, drawn_at = NULL, actual_giver_name = NULL WHERE drawn
+  `;
+}
+
 const LOGIN_LIMIT = 10;
 
 /** Counts a sign-in attempt. Returns false after 10 attempts from one address within a minute. */
