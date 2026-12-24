@@ -10,6 +10,10 @@ export interface ImportedPerson {
 
 export interface ParsedFile {
   people: ImportedPerson[];
+  /** The gifts set for people, from the workbook's pair sheet. */
+  pairs?: ImportedPerson[];
+  /** Other sheets that look like a list but are not read. */
+  skipped?: string[];
   errors: string[];
   /** How to fix unreadable gift numbers, when there are any. */
   hint?: string;
@@ -31,9 +35,14 @@ export interface ImportPlan {
   removedDraws: number;
   /** Gifts whose set recipient is gone, or turned out to be the person who prepared them. */
   lostPairs: number;
+  /** Gifts that get their recipient from the pair sheet. */
+  setPairs: number;
 }
 
 const MAX_GIFT_NUMBER = 99999;
+const MAX_TITLE_LENGTH = 40;
+const NO_PEOPLE = 'File không có người nào.';
+export const PAIR_SHEET = 'Cặp cố định';
 const FORMAT_HINT = 'Trong Excel, đặt cột Số quà ở định dạng Văn bản và ngăn cách các số bằng dấu chấm phẩy.';
 
 const text = (cell: Cell) => (cell == null ? '' : String(cell).normalize('NFC').trim());
@@ -79,9 +88,12 @@ function readNumbers(cell: Cell): { numbers: number[]; bad: string[] } {
   return { numbers, bad };
 }
 
+const findHeader = (rows: Cell[][]) =>
+  rows.slice(0, 20).findIndex((row) => findColumns(row) !== null);
+
 /** Turns sheet rows into people with their gift numbers, and lists every problem by row. */
 export function parseRows(rows: Cell[][]): ParsedFile {
-  const headerIndex = rows.slice(0, 20).findIndex((row) => findColumns(row) !== null);
+  const headerIndex = findHeader(rows);
   if (headerIndex < 0) {
     return {
       people: [],
@@ -138,7 +150,7 @@ export function parseRows(rows: Cell[][]): ParsedFile {
     }
   });
 
-  if (people.size === 0 && errors.length === 0) errors.push('File không có người nào.');
+  if (people.size === 0 && errors.length === 0) errors.push(NO_PEOPLE);
   return { people: [...people.values()], errors, hint };
 }
 
@@ -252,6 +264,47 @@ export function planImport(
     removedGifts: state.gifts.length + newGifts - gifts.length,
     removedDraws: state.history.length - history.length,
     lostPairs: pairs.filter((p) => gifts.some((g) => g.id === p.id && g.recipientId === null)).length,
+    setPairs: 0,
+  };
+}
+
+/** Imports a workbook with both sheets: who prepared each gift, then who the set gifts are for. */
+export function planWorkbook(
+  state: GameState,
+  people: ImportedPerson[],
+  pairs: ImportedPerson[],
+  mode: ImportMode
+): ImportPlan {
+  const list = planImport(state, people, mode, 'giver');
+  const listed = { ...state, ...list.next };
+  const userByName = new Map(listed.users.map((u) => [nameKey(u.name), u]));
+  const giftByNumber = new Map(listed.gifts.map((g) => [g.giftNumber, g]));
+
+  // A name or number that is only on the pair sheet is a typo, not a new person or gift.
+  const errors: string[] = [];
+  for (const { name, numbers } of pairs) {
+    const user = userByName.get(nameKey(name));
+    if (!user) errors.push(`${PAIR_SHEET}: ${name} không có trong danh sách người.`);
+    for (const n of numbers) {
+      const gift = giftByNumber.get(n);
+      if (!gift) errors.push(`${PAIR_SHEET}: quà số ${n} của ${name} chưa có ai chuẩn bị.`);
+      else if (user && gift.giverId === user.id) {
+        errors.push(`${PAIR_SHEET}: ${name} không thể nhận quà số ${n} do chính mình chuẩn bị.`);
+      }
+    }
+  }
+  if (list.errors.length + errors.length > 0) return { ...list, errors: [...list.errors, ...errors] };
+
+  const paired = planImport(listed, pairs, 'merge', 'recipient');
+  const recipientOf = new Map(paired.next.gifts.map((g) => [g.id, g.recipientId]));
+  const oldPairs = mode === 'merge' ? state.gifts.filter((g) => g.recipientId !== null) : [];
+  return {
+    ...list,
+    next: paired.next,
+    errors: paired.errors,
+    removedDraws: list.removedDraws + paired.removedDraws,
+    lostPairs: oldPairs.filter((g) => recipientOf.get(g.id) === null).length,
+    setPairs: paired.movedGifts,
   };
 }
 
@@ -286,6 +339,43 @@ export function parseCsv(source: string): string[][] {
   return rows;
 }
 
+/** Reads the list from the first sheet and, when there is one, the pairs from the pair sheet. */
+export function parseWorkbook(sheets: { sheet: string; data: Cell[][] }[]): ParsedFile {
+  const isPairs = (title: string) => /\bcap\b/.test(plain(title));
+  const pairSheet = sheets.find((s) => isPairs(s.sheet) && s.data.some((row) => row.some((c) => text(c))));
+  // Sentences on an instructions sheet mention names and numbers too, so only short titles count.
+  const isList = (s: (typeof sheets)[number]) => {
+    const titles = s.data.map((row) => row.map((c) => (text(c).length <= MAX_TITLE_LENGTH ? c : null)));
+    return s !== pairSheet && findHeader(titles) >= 0;
+  };
+
+  let list = sheets[0];
+  if (list === pairSheet) {
+    const other = sheets.find(isList);
+    // A file with only pairs is an ordinary one-sheet file.
+    if (!other) return parseRows(list.data);
+    list = other;
+  }
+
+  const parsed = parseRows(list?.data ?? []);
+  const skipped = sheets.filter((s) => s !== list && isList(s)).map((s) => s.sheet);
+  if (!pairSheet) return { ...parsed, skipped };
+
+  const pairs = parseRows(pairSheet.data);
+  // The header alone means that there are no set pairs.
+  const pairErrors = pairs.people.length === 0 && pairs.errors[0] === NO_PEOPLE ? [] : pairs.errors;
+  return {
+    people: parsed.people,
+    pairs: pairs.people.filter((p) => p.numbers.length > 0),
+    skipped,
+    errors: [
+      ...parsed.errors.map((e) => `${list.sheet}: ${e}`),
+      ...pairErrors.map((e) => `${pairSheet.sheet}: ${e}`),
+    ],
+    hint: parsed.hint ?? pairs.hint,
+  };
+}
+
 function decodeText(buffer: ArrayBuffer): string {
   const [a, b] = new Uint8Array(buffer);
   // Excel's "Unicode Text" export.
@@ -306,8 +396,8 @@ export async function readPeopleFile(file: File): Promise<ParsedFile> {
   }
   try {
     // Loaded on demand: the stage screen never needs it.
-    const { readSheet } = await import('read-excel-file/browser');
-    return parseRows(await readSheet(file));
+    const { default: readWorkbook } = await import('read-excel-file/browser');
+    return parseWorkbook(await readWorkbook(file));
   } catch {
     return { people: [], errors: ['Không mở được file này. Mở bằng Excel rồi lưu lại dạng .xlsx và thử lại.'] };
   }
