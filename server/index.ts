@@ -13,10 +13,26 @@ import {
   readState,
   recordDraw,
   replaceState,
+  resetDraws,
+  type Sql,
   undoDraw,
 } from './db.js';
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
+
+/** Null when the password is right, else the answer to send back. */
+async function refusePin(env: AuthEnv, sql: Sql, request: Request): Promise<Response | null> {
+  if (!env.SETUP_PIN) return fail(503, 'Chưa cấu hình SETUP_PIN trên Vercel.');
+  // Vercel sets this header itself, so a client cannot fake its address.
+  if (!(await allowLogin(sql, request.headers.get('x-real-ip') ?? 'unknown'))) {
+    return fail(429, 'Nhập sai quá nhiều lần. Vui lòng chờ 1 phút rồi thử lại.');
+  }
+  const { pin } = (await request.json()) as { pin?: unknown };
+  if (typeof pin !== 'string' || !(await isCorrectPin(env, pin.trim()))) {
+    return fail(401, 'Mật khẩu không đúng.');
+  }
+  return null;
+}
 
 async function handleApi(request: Request, env: AuthEnv, pathname: string): Promise<Response> {
   const route = `${request.method} ${pathname}`;
@@ -28,17 +44,10 @@ async function handleApi(request: Request, env: AuthEnv, pathname: string): Prom
 
   switch (route) {
     case 'POST /api/login': {
-      if (!env.SETUP_PIN) return fail(503, 'Chưa cấu hình SETUP_PIN trên Vercel.');
       const sql = connect(env.NEON_DATABASE_URL);
       await ensureSchema(sql);
-      // Vercel sets this header itself, so a client cannot fake its address.
-      if (!(await allowLogin(sql, request.headers.get('x-real-ip') ?? 'unknown'))) {
-        return fail(429, 'Nhập sai quá nhiều lần. Vui lòng chờ 1 phút rồi thử lại.');
-      }
-      const { pin } = (await request.json()) as { pin?: unknown };
-      if (typeof pin !== 'string' || !(await isCorrectPin(env, pin.trim()))) {
-        return fail(401, 'Mật khẩu không đúng.');
-      }
+      const refused = await refusePin(env, sql, request);
+      if (refused) return refused;
       return Response.json(
         { ok: true },
         { headers: { 'set-cookie': await createSessionCookie(env) } }
@@ -106,6 +115,16 @@ async function handleApi(request: Request, env: AuthEnv, pathname: string): Prom
       const sql = connect(env.NEON_DATABASE_URL);
       await ensureSchema(sql);
       await undoDraw(sql, historyId);
+      return Response.json({ ok: true });
+    }
+
+    // Asks for the password itself: the stage screen that sends this is not signed in.
+    case 'POST /api/reset': {
+      const sql = connect(env.NEON_DATABASE_URL);
+      await ensureSchema(sql);
+      const refused = await refusePin(env, sql, request);
+      if (refused) return refused;
+      await resetDraws(sql);
       return Response.json({ ok: true });
     }
   }

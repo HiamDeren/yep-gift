@@ -97,3 +97,27 @@ export const recordDrawRemote = (
   });
 
 export const undoDrawRemote = (historyId: string) => send('POST', '/api/undo', { historyId });
+
+export const resetDrawsRemote = (pin: string) => send('POST', '/api/reset', { pin });
+
+export const withoutDraws = (state: GameState): GameState => ({
+  ...state,
+  gifts: state.gifts.map((g) => ({
+    ...g,
+    drawn: false,
+    drawnAt: undefined,
+    actualGiverName: undefined,
+  })),
+  history: [],
+  updatedAt: new Date().toISOString(),
+});
+
+export function downloadBackup(state: GameState): void {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `yep-gift-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}

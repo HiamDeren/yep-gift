@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Settings, Undo2, Volume2, VolumeX } from 'lucide-react';
+import { RotateCcw, Settings, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { HistoryDialog } from '../components/HistoryDialog';
 import { NumberBoard } from '../components/NumberBoard';
+import { ResetDialog } from '../components/ResetDialog';
 import { ResultTicket } from '../components/ResultTicket';
 import type { GameState, GiftEntry, User } from '../types';
 import {
@@ -14,6 +15,7 @@ import {
   receivedCounts,
 } from '../utils/draw';
 import { soundFx } from '../utils/sound';
+import type { ApiResult } from '../utils/storage';
 import { randomPath, SPIN_TIME, spinPosition } from '../utils/spin';
 
 interface GamePageProps {
@@ -23,6 +25,7 @@ interface GamePageProps {
   warning: string | null;
   onConfirmDraw: (gift: GiftEntry, recipient: User, freeGiver: FreeGiver | null) => void;
   onUndoHistory: (historyId: string) => void;
+  onReset: (password: string) => Promise<ApiResult>;
   onOpenSetup: () => void;
 }
 
@@ -52,6 +55,7 @@ export function GamePage({
   warning,
   onConfirmDraw,
   onUndoHistory,
+  onReset,
   onOpenSetup,
 }: GamePageProps) {
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -60,6 +64,7 @@ export function GamePage({
   const [freeGiver, setFreeGiver] = useState<FreeGiver | null>(null);
   const [rollingGiver, setRollingGiver] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [showReset, setShowReset] = useState(false);
   const spinTimer = useRef<number | undefined>(undefined);
   const spinFrame = useRef(0);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -182,13 +187,13 @@ export function GamePage({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const onControl = (e.target as HTMLElement).closest('button, input, a, dialog');
-      if (e.code !== 'Space' || e.repeat || onControl || showHistory) return;
+      if (e.code !== 'Space' || e.repeat || onControl || showHistory || showReset) return;
       e.preventDefault();
       spin();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [spin, showHistory]);
+  }, [spin, showHistory, showReset]);
 
   const backToBoard = () => {
     window.clearTimeout(spinTimer.current);
@@ -361,13 +366,22 @@ export function GamePage({
                   <Undo2 />
                   Hoàn tác
                 </button>
-                <button type="button" className="link px-0 sm:ml-auto" onClick={() => setShowHistory(true)}>
+                <button type="button" className="link px-0" onClick={() => setShowHistory(true)}>
                   Xem tất cả lượt đã trao
                 </button>
               </>
             ) : (
               <span>Bấm Quay số, hoặc chọn thẳng một ô trên bảng.</span>
             )}
+            <button
+              type="button"
+              className="btn btn-ghost sm:ml-auto"
+              disabled={isLoading || isSpinning || drawnCount === 0}
+              onClick={() => setShowReset(true)}
+            >
+              <RotateCcw />
+              Đặt lại tất cả
+            </button>
           </footer>
         </>
       )}
@@ -378,6 +392,13 @@ export function GamePage({
           users={state.users}
           onUndo={undo}
           onClose={() => setShowHistory(false)}
+        />
+      )}
+      {showReset && (
+        <ResetDialog
+          drawnCount={drawnCount}
+          onReset={onReset}
+          onClose={() => setShowReset(false)}
         />
       )}
     </div>

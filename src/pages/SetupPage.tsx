@@ -8,7 +8,7 @@ import { UserEditor } from '../components/UserEditor';
 import type { GameState, GiftEntry, User } from '../types';
 import { spareGifts } from '../utils/draw';
 import { numberByName, upgradeState } from '../utils/roster';
-import { createInitialState } from '../utils/storage';
+import { createInitialState, downloadBackup, withoutDraws } from '../utils/storage';
 
 interface SetupPageProps {
   state: GameState;
@@ -243,18 +243,8 @@ export function SetupPage({
     });
   };
 
-  const downloadBackup = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `yep-gift-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const replaceEverything = (changes: Partial<GameState>) => {
-    downloadBackup();
+    downloadBackup(state);
     update(changes);
     setEditing(null);
   };
@@ -264,16 +254,7 @@ export function SetupPage({
       title: 'Đặt lại lượt quay?',
       message: `${state.history.length} lượt đã trao sẽ bị xóa, mọi quà trở về Chưa trao. Bản sao lưu được tải về máy trước.`,
       confirmLabel: 'Đặt lại lượt quay',
-      action: () =>
-        replaceEverything({
-          gifts: state.gifts.map((g) => ({
-            ...g,
-            drawn: false,
-            drawnAt: undefined,
-            actualGiverName: undefined,
-          })),
-          history: [],
-        }),
+      action: () => replaceEverything(withoutDraws(state)),
     });
 
   const handleRenumber = () =>
@@ -378,7 +359,7 @@ export function SetupPage({
         <div className="max-lg:order-1">
           <DataMenu
             footnote={lastUpdate}
-            onExport={downloadBackup}
+            onExport={() => downloadBackup(state)}
             onImport={handleImport}
             onRenumber={handleRenumber}
             onResetDraws={handleResetDraws}
