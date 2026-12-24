@@ -1,14 +1,17 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import type { User } from '../types';
 
 /** Lô tô board of people: shows who has a gift and lets the host open a number directly. */
 export function NumberBoard({
+  boardRef,
   users,
   open,
   received,
   disabled,
   onOpen,
 }: {
+  /** Lets a spin light up squares, found by `data-user`. */
+  boardRef: RefObject<HTMLDivElement | null>;
   users: User[];
   /** Ids of the people who can be drawn in this round. */
   open: Set<string>;
@@ -21,6 +24,7 @@ export function NumberBoard({
 
   return (
     <div
+      ref={boardRef}
       className="board [--cols:7] lg:[--cols:var(--wide-cols)]"
       style={{ '--wide-cols': columns } as CSSProperties}
       role="group"
@@ -33,6 +37,7 @@ export function NumberBoard({
           <button
             key={u.id}
             type="button"
+            data-user={u.id}
             title={u.name}
             disabled={!isOpen || disabled}
             onClick={() => onOpen(u)}
