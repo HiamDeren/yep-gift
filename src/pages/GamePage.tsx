@@ -18,6 +18,8 @@ import { planSpin, SPIN_TIME } from '../utils/spin';
 
 interface GamePageProps {
   state: GameState;
+  /** The list on screen may be an old one until the server has answered. */
+  isLoading: boolean;
   warning: string | null;
   onConfirmDraw: (gift: GiftEntry, recipient: User, freeGiver: FreeGiver | null) => void;
   onUndoHistory: (historyId: string) => void;
@@ -46,6 +48,7 @@ interface Selection {
 
 export function GamePage({
   state,
+  isLoading,
   warning,
   onConfirmDraw,
   onUndoHistory,
@@ -114,7 +117,7 @@ export function GamePage({
   }, [state, pickGiver]);
 
   const spin = useCallback(() => {
-    if (isSpinning || selected || round.people.length === 0) return;
+    if (isLoading || isSpinning || selected || round.people.length === 0) return;
 
     const winner = randomItem(round.people);
     if (prefersReducedMotion()) {
@@ -174,7 +177,7 @@ export function GamePage({
       }, HOLD_TIME);
     };
     spinFrame.current = window.requestAnimationFrame(frame);
-  }, [isSpinning, selected, round, reveal]);
+  }, [isLoading, isSpinning, selected, round, reveal]);
 
   // Space bar spins, so a presenter remote or keyboard works without aiming the mouse.
   useEffect(() => {
@@ -221,15 +224,17 @@ export function GamePage({
         : g.giverName.trim().toLowerCase() === selected.gift.giverName.trim().toLowerCase())
   );
 
-  const spinLabel = isSpinning
-    ? 'Đang quay…'
-    : total === 0
-      ? 'Chưa có quà'
-      : giftsLeft === 0
-        ? 'Đã trao hết quà'
-        : round.people.length === 0
-          ? 'Không còn người nhận'
-          : 'Quay số';
+  const spinLabel = isLoading
+    ? 'Đang tải…'
+    : isSpinning
+      ? 'Đang quay…'
+      : total === 0
+        ? 'Chưa có quà'
+        : giftsLeft === 0
+          ? 'Đã trao hết quà'
+          : round.people.length === 0
+            ? 'Không còn người nhận'
+            : 'Quay số';
 
   return (
     <div className={`on-stage stage ${selected ? '' : 'stage-ready'}`}>
@@ -325,7 +330,7 @@ export function GamePage({
                 <button
                   type="button"
                   className="btn btn-gold w-full"
-                  disabled={isSpinning || round.people.length === 0}
+                  disabled={isLoading || isSpinning || round.people.length === 0}
                   onClick={spin}
                 >
                   {spinLabel}
@@ -337,7 +342,7 @@ export function GamePage({
               users={state.users}
               open={open}
               received={received}
-              disabled={isSpinning}
+              disabled={isLoading || isSpinning}
               onOpen={reveal}
             />
           </main>
@@ -351,7 +356,7 @@ export function GamePage({
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  disabled={isSpinning}
+                  disabled={isLoading || isSpinning}
                   onClick={() => undo(lastDraw.id)}
                 >
                   <Undo2 />
