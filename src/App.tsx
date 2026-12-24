@@ -146,6 +146,7 @@ export function App() {
       {tab === 'game' ? (
         <GamePage
           state={state}
+          isLoading={dbEngine === null && !isOffline}
           warning={warning}
           onConfirmDraw={handleConfirmDraw}
           onUndoHistory={handleUndoHistory}
